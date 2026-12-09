@@ -107,14 +107,13 @@ cmd_gui() {
   fi
 
   build_common_args
+  PODMAN_ARGS+=(--security-opt label=disable)
 
   if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
-    PODMAN_ARGS+=(-e "WAYLAND_DISPLAY=$WAYLAND_DISPLAY")
-    if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
-      PODMAN_ARGS+=(-e "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR")
-      if [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]]; then
-        PODMAN_ARGS+=(-v "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY:$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY")
-      fi
+    local host_runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    PODMAN_ARGS+=(-e "WAYLAND_DISPLAY=$WAYLAND_DISPLAY" -e "XDG_RUNTIME_DIR=/cache/xdg")
+    if [[ -S "$host_runtime_dir/$WAYLAND_DISPLAY" ]]; then
+      PODMAN_ARGS+=(-v "$host_runtime_dir/$WAYLAND_DISPLAY:/cache/xdg/$WAYLAND_DISPLAY")
     fi
   fi
 
@@ -122,6 +121,9 @@ cmd_gui() {
     PODMAN_ARGS+=(-e "DISPLAY=$DISPLAY")
     if [[ -d /tmp/.X11-unix ]]; then
       PODMAN_ARGS+=(-v "/tmp/.X11-unix:/tmp/.X11-unix")
+    fi
+    if [[ -n "${XAUTHORITY:-}" && -f "$XAUTHORITY" ]]; then
+      PODMAN_ARGS+=(-v "$XAUTHORITY:/cache/xdg/xauthority:ro" -e "XAUTHORITY=/cache/xdg/xauthority")
     fi
   fi
 

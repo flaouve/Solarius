@@ -22,5 +22,8 @@ if env -u WAYLAND_DISPLAY -u DISPLAY ./scripts/podman-dev.sh gui --dry-run 2>/de
   exit 1
 fi
 
-# 4. --yubikey dry-run succeeds even if no /dev/hidraw* exists
-WAYLAND_DISPLAY=wayland-0 ./scripts/podman-dev.sh gui --yubikey --dry-run | grep -q "solarius-dev"
+# 4. --yubikey dry-run succeeds even if no /dev/hidraw* exists and includes SELinux label=disable + /cache/xdg
+GUI_DRY_OUT="$(WAYLAND_DISPLAY=wayland-0 ./scripts/podman-dev.sh gui --yubikey --dry-run)"
+echo "$GUI_DRY_OUT" | grep -q "solarius-dev"
+echo "$GUI_DRY_OUT" | grep -q "label=disable"
+echo "$GUI_DRY_OUT" | grep -q "XDG_RUNTIME_DIR=/cache/xdg"
