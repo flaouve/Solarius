@@ -3,26 +3,32 @@ use uuid::Uuid;
 
 pub mod auth;
 pub mod known_hosts;
+pub mod session;
 #[cfg(test)]
 pub mod test_server;
 
 /// Lifecycle state of an active SSH session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
 pub enum SessionState {
     Connecting,
     Connected,
-    Closed,
+    Disconnected { reason: String },
 }
 
 /// Terminal output or lifecycle event emitted to the frontend.
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "event", content = "data", rename_all = "snake_case")]
 pub enum TerminalEvent {
-    Data { session_id: Uuid, bytes: Vec<u8> },
-    State { session_id: Uuid, state: SessionState },
-    Error { session_id: Uuid, message: String },
-    Closed { session_id: Uuid },
+    Data(Vec<u8>),
+    HostKeyPrompt {
+        request_id: Uuid,
+        host: String,
+        port: u16,
+        key_type: String,
+        fingerprint_sha256: String,
+    },
+    StateChanged(SessionState),
 }
 
 /// Maps a [`russh::Error`] into [`crate::error::SolariusError::SshProtocol`].

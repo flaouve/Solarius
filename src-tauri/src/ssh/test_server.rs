@@ -135,8 +135,13 @@ impl TestSshServer {
                             authorized_keys: config.authorized_keys.clone(),
                             recorded_window_sizes: Arc::clone(&loop_sizes),
                         };
+                        let conn_cancel = loop_cancel.clone();
+                        let abortable = AbortableStream::new(stream, conn_cancel.clone());
                         tokio::spawn(async move {
-                            let _ = russh::server::run_stream(cfg, stream, handler).await;
+                            tokio::select! {
+                                _ = conn_cancel.cancelled() => {}
+                                _ = russh::server::run_stream(cfg, abortable, handler) => {}
+                            }
                         });
                     }
                 }
@@ -150,6 +155,78 @@ impl TestSshServer {
             recorded_window_sizes,
         };
         (addr, handle)
+    }
+}
+
+struct AbortableStream {
+    inner: tokio::net::TcpStream,
+    cancel: CancellationToken,
+    cancel_fut: Option<std::pin::Pin<Box<tokio_util::sync::WaitForCancellationFutureOwned>>>,
+}
+
+impl AbortableStream {
+    fn new(inner: tokio::net::TcpStream, cancel: CancellationToken) -> Self {
+        Self {
+            inner,
+            cancel,
+            cancel_fut: None,
+        }
+    }
+}
+
+impl tokio::io::AsyncRead for AbortableStream {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        if self.cancel.is_cancelled() {
+            return std::task::Poll::Ready(Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "server dropped",
+            )));
+        }
+        let cancel = self.cancel.clone();
+        let cancel_fut = self
+            .cancel_fut
+            .get_or_insert_with(|| Box::pin(cancel.cancelled_owned()));
+        if std::future::Future::poll(cancel_fut.as_mut(), cx).is_ready() {
+            return std::task::Poll::Ready(Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "server dropped",
+            )));
+        }
+        std::pin::Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+impl tokio::io::AsyncWrite for AbortableStream {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        if self.cancel.is_cancelled() {
+            return std::task::Poll::Ready(Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "server dropped",
+            )));
+        }
+        std::pin::Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_shutdown(cx)
     }
 }
 

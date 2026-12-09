@@ -59,11 +59,16 @@ impl Drop for UnlockedVaultState {
     }
 }
 
+type LockHook = Box<
+    dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync,
+>;
+
 /// Thread-safe manager for `.solarius` vault lifecycle, FIDO2 2FA, recovery, and CRUD.
 pub struct VaultManager {
     vault_path: PathBuf,
     security_key: Arc<dyn SecurityKeyProvider>,
     state: RwLock<Option<UnlockedVaultState>>,
+    lock_hooks: std::sync::Mutex<Vec<LockHook>>,
 }
 
 impl std::fmt::Debug for VaultManager {
@@ -81,7 +86,26 @@ impl VaultManager {
             vault_path,
             security_key,
             state: RwLock::new(None),
+            lock_hooks: std::sync::Mutex::new(Vec::new()),
         }
+    }
+
+    /// Returns the configured [`SecurityKeyProvider`].
+    pub fn security_key(&self) -> &Arc<dyn SecurityKeyProvider> {
+        &self.security_key
+    }
+
+    /// Registers an async callback invoked whenever [`VaultManager::lock`] is called.
+    pub fn register_lock_hook<F, Fut>(&self, hook: F)
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let mut hooks = self
+            .lock_hooks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        hooks.push(Box::new(move || Box::pin(hook())));
     }
 
     /// Returns the configured `.solarius` vault file path.
@@ -309,10 +333,23 @@ impl VaultManager {
         Ok(())
     }
 
-    /// Locks the vault and zeroizes all decrypted payload and key material in memory.
+    /// Locks the vault, zeroizes all decrypted payload and key material in memory,
+    /// and invokes any registered lock hooks (e.g., disconnecting active SSH sessions).
     pub async fn lock(&self) {
-        let mut guard = self.state.write().await;
-        *guard = None;
+        {
+            let mut guard = self.state.write().await;
+            *guard = None;
+        }
+        let futures: Vec<_> = {
+            let hooks = self
+                .lock_hooks
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            hooks.iter().map(|hook| hook()).collect()
+        };
+        for fut in futures {
+            fut.await;
+        }
     }
 
     /// Lists all host groups in the unlocked vault.

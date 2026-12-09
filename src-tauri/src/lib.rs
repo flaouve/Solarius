@@ -60,6 +60,11 @@ pub fn run() {
             commands::vault::vault_delete_key,
             commands::vault::vault_export,
             commands::vault::vault_import,
+            commands::ssh::ssh_connect,
+            commands::ssh::ssh_send_input,
+            commands::ssh::ssh_resize,
+            commands::ssh::ssh_disconnect,
+            commands::ssh::ssh_accept_host_key,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -95,6 +100,11 @@ mod tests {
                 commands::vault::vault_delete_key,
                 commands::vault::vault_export,
                 commands::vault::vault_import,
+                commands::ssh::ssh_connect,
+                commands::ssh::ssh_send_input,
+                commands::ssh::ssh_resize,
+                commands::ssh::ssh_disconnect,
+                commands::ssh::ssh_accept_host_key,
             ])
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();

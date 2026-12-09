@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::error::SolariusError;
 use crate::security_key::SecurityKeyProvider;
+use crate::ssh::session::SshSessionManager;
 use crate::vault::manager::VaultManager;
 
 /// Shared application state managed by Tauri.
@@ -10,6 +11,7 @@ use crate::vault::manager::VaultManager;
 pub struct AppState {
     vault_path: PathBuf,
     vault: Arc<VaultManager>,
+    ssh: Arc<SshSessionManager>,
 }
 
 impl AppState {
@@ -24,7 +26,21 @@ impl AppState {
         security_key: Arc<dyn SecurityKeyProvider>,
     ) -> Self {
         let vault = Arc::new(VaultManager::new(vault_path.clone(), security_key));
-        Self { vault_path, vault }
+        let ssh = Arc::new(SshSessionManager::new(Arc::clone(&vault)));
+        let weak_ssh = Arc::downgrade(&ssh);
+        vault.register_lock_hook(move || {
+            let weak = weak_ssh.clone();
+            async move {
+                if let Some(manager) = weak.upgrade() {
+                    manager.disconnect_all().await;
+                }
+            }
+        });
+        Self {
+            vault_path,
+            vault,
+            ssh,
+        }
     }
 
     /// Returns the resolved vault file path.
@@ -35,6 +51,11 @@ impl AppState {
     /// Returns the shared [`VaultManager`].
     pub fn vault(&self) -> &Arc<VaultManager> {
         &self.vault
+    }
+
+    /// Returns the shared [`SshSessionManager`].
+    pub fn ssh(&self) -> &Arc<SshSessionManager> {
+        &self.ssh
     }
 
     /// Resolves the vault file path from an optional environment override or falls back
