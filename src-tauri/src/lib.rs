@@ -3,6 +3,7 @@ use tauri::Manager;
 pub mod commands;
 pub mod error;
 pub mod state;
+pub mod vault;
 
 /// Resolves the vault file path from an optional OS environment variable value.
 fn resolve_vault_path_from_env(
