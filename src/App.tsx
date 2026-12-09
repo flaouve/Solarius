@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { Moon, Sun, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { applyTheme, type ThemeMode } from './lib/theme';
@@ -6,14 +7,47 @@ import type { SupportedLanguage } from './i18n';
 
 const LANGUAGES: SupportedLanguage[] = ['en', 'tr'];
 
+/** Metadata returned by the backend `app_info` IPC command. */
+interface AppInfo {
+  name: string;
+  version: string;
+  vault_path: string;
+}
+
+function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
 /** Root workspace scaffold component with language and theme controls. */
 export default function App() {
   const { t, i18n } = useTranslation();
   const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
 
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) {
+      return;
+    }
+
+    let cancelled = false;
+    invoke<AppInfo>('app_info')
+      .then((info) => {
+        if (!cancelled) {
+          setAppInfo(info);
+        }
+      })
+      .catch(() => {
+        // Keep the scaffold functional when IPC is unavailable.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const nextTheme: ThemeMode = theme === 'dark' ? 'light' : 'dark';
   const currentLanguage = (i18n.resolvedLanguage ?? i18n.language) as SupportedLanguage;
@@ -69,6 +103,15 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {appInfo && (
+          <div className="mt-6 flex items-center justify-between gap-4 border-t border-slate-500/20 pt-4 text-xs opacity-70">
+            <span>v{appInfo.version}</span>
+            <span className="truncate" title={appInfo.vault_path}>
+              {appInfo.vault_path}
+            </span>
+          </div>
+        )}
       </section>
     </main>
   );

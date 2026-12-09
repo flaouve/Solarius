@@ -46,7 +46,22 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::AppState;
     use std::path::{Path, PathBuf};
+    use tauri::Manager;
+
+    #[test]
+    fn app_info_command_returns_package_metadata() {
+        let app = tauri::test::mock_builder()
+            .manage(AppState::new(PathBuf::from("/tmp/test.solarius")))
+            .invoke_handler(tauri::generate_handler![commands::app::app_info])
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let state = app.state::<AppState>();
+        let info = commands::app::app_info(state).unwrap();
+        assert_eq!(info.name, "solarius");
+        assert!(info.vault_path.ends_with("test.solarius"));
+    }
 
     #[test]
     fn resolve_vault_path_from_env_uses_default_when_none() {
