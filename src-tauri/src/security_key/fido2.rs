@@ -8,12 +8,12 @@ mod hardware {
     use ctap_hid_fido2::{FidoKeyHidFactory, LibCfg};
     use rand::rngs::OsRng;
     use rand::RngCore;
-    use sha2::{Digest, Sha256};
     use zeroize::Zeroizing;
 
     use crate::error::SolariusError;
     use crate::security_key::{
-        Fido2CredentialInfo, Fido2SshKeyData, Fido2SshSignature, SecurityKeyProvider, SkAlgorithm,
+        extract_raw_sk_pubkey, format_openssh_sk_public_key, Fido2CredentialInfo, Fido2SshKeyData,
+        Fido2SshSignature, SecurityKeyProvider, SkAlgorithm,
     };
 
     const DEFAULT_VAULT_RP_ID: &str = "solarius.local";
@@ -148,11 +148,16 @@ mod hardware {
                     SolariusError::SecurityKeyFailed(format!("FIDO2 SSH keygen failed: {e}"))
                 })?;
 
+                let public_key_bytes =
+                    extract_raw_sk_pubkey(algorithm, &attestation.credential_publickey.der)?;
+                let public_key_openssh =
+                    format_openssh_sk_public_key(algorithm, &public_key_bytes, &rp_id)?;
+
                 Ok(Fido2SshKeyData {
                     algorithm,
                     key_handle: attestation.credential_descriptor.id,
-                    public_key_bytes: attestation.credential_publickey.der,
-                    public_key_openssh: attestation.credential_publickey.pem,
+                    public_key_bytes,
+                    public_key_openssh,
                     rp_id: rp_id.clone(),
                     application: rp_id,
                 })
@@ -170,14 +175,14 @@ mod hardware {
         ) -> Result<Fido2SshSignature, SolariusError> {
             let rp_id = rp_id.to_string();
             let key_handle = key_handle.to_vec();
-            let challenge_hash = Sha256::digest(challenge).to_vec();
+            let challenge = challenge.to_vec();
 
             tokio::task::spawn_blocking(move || {
                 let device = FidoKeyHidFactory::create(&LibCfg::init()).map_err(|e| {
                     SolariusError::SecurityKeyFailed(format!("FIDO2 device unavailable: {e}"))
                 })?;
 
-                let args = GetAssertionArgsBuilder::new(&rp_id, &challenge_hash)
+                let args = GetAssertionArgsBuilder::new(&rp_id, &challenge)
                     .credential_id(&key_handle)
                     .without_pin_and_uv()
                     .build();

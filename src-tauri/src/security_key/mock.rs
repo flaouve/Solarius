@@ -3,8 +3,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use base64::engine::general_purpose::STANDARD as BASE64;
-use base64::Engine;
 use ed25519_dalek::{Signer, SigningKey};
 use hmac::{Hmac, Mac};
 use rand::rngs::OsRng;
@@ -14,7 +12,8 @@ use zeroize::Zeroizing;
 
 use crate::error::SolariusError;
 use crate::security_key::{
-    Fido2CredentialInfo, Fido2SshKeyData, Fido2SshSignature, SecurityKeyProvider, SkAlgorithm,
+    format_openssh_sk_public_key, Fido2CredentialInfo, Fido2SshKeyData, Fido2SshSignature,
+    SecurityKeyProvider, SkAlgorithm,
 };
 
 type HmacSha256 = Hmac<Sha256>;
@@ -74,19 +73,6 @@ impl MockSecurityKeyProvider {
             )))
         }
     }
-}
-
-fn encode_openssh_sk_ed25519(public_key: &[u8; 32], application: &str) -> String {
-    const ALG: &[u8] = b"sk-ssh-ed25519@openssh.com";
-    let app_bytes = application.as_bytes();
-    let mut blob = Vec::with_capacity(4 + ALG.len() + 4 + 32 + 4 + app_bytes.len());
-    blob.extend_from_slice(&(ALG.len() as u32).to_be_bytes());
-    blob.extend_from_slice(ALG);
-    blob.extend_from_slice(&(32u32).to_be_bytes());
-    blob.extend_from_slice(public_key);
-    blob.extend_from_slice(&(app_bytes.len() as u32).to_be_bytes());
-    blob.extend_from_slice(app_bytes);
-    format!("sk-ssh-ed25519@openssh.com {}", BASE64.encode(&blob))
 }
 
 #[async_trait]
@@ -159,7 +145,7 @@ impl SecurityKeyProvider for MockSecurityKeyProvider {
         OsRng.fill_bytes(&mut *seed);
         let signing_key = SigningKey::from_bytes(&seed);
         let verifying_bytes = signing_key.verifying_key().to_bytes();
-        let public_key_openssh = encode_openssh_sk_ed25519(&verifying_bytes, rp_id);
+        let public_key_openssh = format_openssh_sk_public_key(algorithm, &verifying_bytes, rp_id)?;
 
         let mut keys = self
             .ssh_keys

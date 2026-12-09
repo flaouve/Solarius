@@ -153,7 +153,6 @@ impl VaultManager {
 
     /// Unlocks the vault using the master password (and an enrolled FIDO2 key if 2FA is active).
     pub async fn unlock_with_password(&self, password: &str) -> Result<(), SolariusError> {
-        let mut guard = self.state.write().await;
         let (aad, header, ciphertext) = read_vault_envelope(&self.vault_path)?;
 
         let salt = header.kdf.salt_bytes()?;
@@ -170,6 +169,7 @@ impl VaultManager {
         };
 
         let payload = decrypt_payload(&mek, &header, &ciphertext, &aad)?;
+        let mut guard = self.state.write().await;
         *guard = Some(UnlockedVaultState {
             header,
             payload,
@@ -181,7 +181,6 @@ impl VaultManager {
 
     /// Unlocks the vault using a `SOL-...` recovery key when hardware keys are unavailable.
     pub async fn unlock_with_recovery(&self, recovery_key: &str) -> Result<(), SolariusError> {
-        let mut guard = self.state.write().await;
         let raw_recovery = parse_recovery_key(recovery_key)?;
         let (aad, header, ciphertext) = read_vault_envelope(&self.vault_path)?;
 
@@ -201,6 +200,7 @@ impl VaultManager {
         let argon2_kek = unwrap_key(&mek, wrapped_kek_b64)?;
 
         let payload = decrypt_payload(&mek, &header, &ciphertext, &aad)?;
+        let mut guard = self.state.write().await;
         *guard = Some(UnlockedVaultState {
             header,
             payload,
@@ -213,8 +213,13 @@ impl VaultManager {
     /// Enrolls a FIDO2 security key as 2FA, disables `password_slot`, rotates `recovery_slot`,
     /// and returns the new `SOL-...` recovery key.
     pub async fn enroll_fido2(&self, label: &str) -> Result<Zeroizing<String>, SolariusError> {
-        let mut guard = self.state.write().await;
-        let state = guard.as_mut().ok_or(SolariusError::VaultLocked)?;
+        // Read key material under a short read lock so concurrent `status()`/`lock()` are not
+        // blocked while waiting on hardware FIDO2 touch.
+        let (argon2_kek, mek) = {
+            let guard = self.state.read().await;
+            let state = guard.as_ref().ok_or(SolariusError::VaultLocked)?;
+            (state.argon2_kek.clone(), state.mek.clone())
+        };
 
         let cred = self.security_key.enroll_hmac_secret(label).await?;
         let mut hmac_salt = [0u8; 32];
@@ -224,8 +229,8 @@ impl VaultManager {
             .security_key
             .evaluate_hmac_secret(&cred.credential_id, &hmac_salt)
             .await?;
-        let fido2_kek = derive_fido2_kek(&state.argon2_kek, &hmac_secret)?;
-        let wrapped_mek_b64 = wrap_key(&fido2_kek, &state.mek)?;
+        let fido2_kek = derive_fido2_kek(&argon2_kek, &hmac_secret)?;
+        let wrapped_mek_b64 = wrap_key(&fido2_kek, &mek)?;
 
         let slot = Fido2Slot {
             id: Uuid::new_v4(),
@@ -239,19 +244,29 @@ impl VaultManager {
         let mut rec_salt = [0u8; 16];
         OsRng.fill_bytes(&mut rec_salt);
         let rec_kek = derive_recovery_kek(&raw_recovery, &rec_salt)?;
-        let rec_wrapped_mek = wrap_key(&rec_kek, &state.mek)?;
+        let rec_wrapped_mek = wrap_key(&rec_kek, &mek)?;
 
-        if state.header.wrapped_kek_b64.is_none() {
-            state.header.wrapped_kek_b64 = Some(wrap_key(&state.mek, &state.argon2_kek)?);
+        let mut guard = self.state.write().await;
+        let state = guard.as_mut().ok_or(SolariusError::VaultLocked)?;
+
+        let mut next_header = state.header.clone();
+        if next_header.wrapped_kek_b64.is_none() {
+            next_header.wrapped_kek_b64 = Some(wrap_key(&state.mek, &state.argon2_kek)?);
         }
-        state.header.fido2_slots.push(slot);
-        state.header.password_slot = None;
-        state.header.recovery_slot = Some(RecoverySlot {
+        next_header.fido2_slots.push(slot);
+        next_header.password_slot = None;
+        next_header.recovery_slot = Some(RecoverySlot {
             salt_b64: BASE64.encode(rec_salt),
             wrapped_mek_b64: rec_wrapped_mek,
         });
 
-        save_state(&self.vault_path, state)?;
+        save_staged(
+            &self.vault_path,
+            &mut next_header,
+            &state.payload,
+            &state.mek,
+        )?;
+        state.header = next_header;
         Ok(formatted_recovery)
     }
 
@@ -260,22 +275,30 @@ impl VaultManager {
         let mut guard = self.state.write().await;
         let state = guard.as_mut().ok_or(SolariusError::VaultLocked)?;
 
-        let orig_len = state.header.fido2_slots.len();
-        state.header.fido2_slots.retain(|s| s.id != slot_id);
-        if state.header.fido2_slots.len() == orig_len {
+        let mut next_header = state.header.clone();
+        let orig_len = next_header.fido2_slots.len();
+        next_header.fido2_slots.retain(|s| s.id != slot_id);
+        if next_header.fido2_slots.len() == orig_len {
             return Err(SolariusError::InvalidConfig(format!(
                 "FIDO2 slot {slot_id} not found"
             )));
         }
 
-        if state.header.fido2_slots.is_empty() {
-            state.header.password_slot = Some(PasswordSlot {
+        if next_header.fido2_slots.is_empty() {
+            next_header.password_slot = Some(PasswordSlot {
                 wrapped_mek_b64: wrap_key(&state.argon2_kek, &state.mek)?,
             });
-            state.header.recovery_slot = None;
+            next_header.recovery_slot = None;
         }
 
-        save_state(&self.vault_path, state)
+        save_staged(
+            &self.vault_path,
+            &mut next_header,
+            &state.payload,
+            &state.mek,
+        )?;
+        state.header = next_header;
+        Ok(())
     }
 
     /// Locks the vault and zeroizes all decrypted payload and key material in memory.
@@ -408,8 +431,19 @@ impl VaultManager {
     ) -> Result<T, SolariusError> {
         let mut guard = self.state.write().await;
         let state = guard.as_mut().ok_or(SolariusError::VaultLocked)?;
-        let out = f(&mut state.payload)?;
-        save_state(&self.vault_path, state)?;
+
+        let mut next_payload = Zeroizing::new(state.payload.clone());
+        let out = f(&mut next_payload)?;
+        let mut next_header = state.header.clone();
+        save_staged(
+            &self.vault_path,
+            &mut next_header,
+            &next_payload,
+            &state.mek,
+        )?;
+
+        state.header = next_header;
+        state.payload = std::mem::take(&mut *next_payload);
         Ok(out)
     }
 
@@ -472,9 +506,14 @@ fn summarize_fido2_slots(header: &VaultHeader) -> Vec<Fido2SlotSummary> {
         .collect()
 }
 
-fn save_state(path: &Path, state: &mut UnlockedVaultState) -> Result<(), SolariusError> {
-    state.header.refresh_nonce();
-    write_vault_file_atomic(path, &state.header, &state.payload, &state.mek)
+fn save_staged(
+    path: &Path,
+    header: &mut VaultHeader,
+    payload: &VaultPayload,
+    mek: &[u8; 32],
+) -> Result<(), SolariusError> {
+    header.refresh_nonce();
+    write_vault_file_atomic(path, header, payload, mek)
 }
 
 fn decrypt_payload(
@@ -684,5 +723,144 @@ mod tests {
         .unwrap();
         let (_aad2, hdr2, _ct2) = read_vault_envelope(&path).unwrap();
         assert_ne!(hdr1.nonce_b64, hdr2.nonce_b64);
+    }
+
+    #[tokio::test]
+    async fn failed_save_does_not_mutate_in_memory_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.solarius");
+        let tmp_dir = dir.path().join("vault.solarius.tmp");
+        let sk = Arc::new(MockSecurityKeyProvider::with_default_device("Mock"));
+        let mgr = VaultManager::new(path.clone(), sk);
+
+        mgr.create("master-pw").await.unwrap();
+
+        // Force write_vault_file_atomic to fail by placing a directory at <vault>.tmp
+        std::fs::create_dir(&tmp_dir).unwrap();
+
+        let err_enroll = mgr.enroll_fido2("My Key").await.unwrap_err();
+        assert!(matches!(err_enroll, SolariusError::Io(_)));
+        assert!(!mgr.status().await.unwrap().fido2_enabled);
+
+        let group = HostGroup {
+            id: Uuid::new_v4(),
+            name: "Unsaved".to_string(),
+            parent_id: None,
+        };
+        let err_upsert = mgr.upsert_group(group).await.unwrap_err();
+        assert!(matches!(err_upsert, SolariusError::Io(_)));
+        assert!(mgr.list_groups().await.unwrap().is_empty());
+
+        // Remove blocker and verify subsequent save preserves password-only mode
+        std::fs::remove_dir(&tmp_dir).unwrap();
+        let saved_group = HostGroup {
+            id: Uuid::new_v4(),
+            name: "Saved".to_string(),
+            parent_id: None,
+        };
+        mgr.upsert_group(saved_group.clone()).await.unwrap();
+        let (_aad, hdr, _ct) = read_vault_envelope(&path).unwrap();
+        assert!(hdr.password_slot.is_some());
+        assert!(hdr.fido2_slots.is_empty());
+        assert!(hdr.recovery_slot.is_none());
+        assert_eq!(mgr.list_groups().await.unwrap(), vec![saved_group]);
+    }
+
+    #[tokio::test]
+    async fn status_is_not_blocked_while_security_key_touch_is_pending() {
+        use async_trait::async_trait;
+        use tokio::sync::Notify;
+        use zeroize::Zeroizing;
+
+        use crate::security_key::{
+            Fido2CredentialInfo, Fido2SshKeyData, Fido2SshSignature, SecurityKeyProvider,
+            SkAlgorithm,
+        };
+
+        struct BlockingSkProvider {
+            inner: MockSecurityKeyProvider,
+            started: Notify,
+            release: Notify,
+        }
+
+        #[async_trait]
+        impl SecurityKeyProvider for BlockingSkProvider {
+            async fn enroll_hmac_secret(
+                &self,
+                label: &str,
+            ) -> Result<Fido2CredentialInfo, SolariusError> {
+                self.inner.enroll_hmac_secret(label).await
+            }
+
+            async fn evaluate_hmac_secret(
+                &self,
+                credential_id: &[u8],
+                salt: &[u8; 32],
+            ) -> Result<Zeroizing<[u8; 32]>, SolariusError> {
+                self.started.notify_one();
+                self.release.notified().await;
+                self.inner.evaluate_hmac_secret(credential_id, salt).await
+            }
+
+            async fn generate_ssh_key(
+                &self,
+                algorithm: SkAlgorithm,
+                rp_id: &str,
+            ) -> Result<Fido2SshKeyData, SolariusError> {
+                self.inner.generate_ssh_key(algorithm, rp_id).await
+            }
+
+            async fn sign_ssh_challenge(
+                &self,
+                key_handle: &[u8],
+                rp_id: &str,
+                flags: u8,
+                challenge: &[u8],
+            ) -> Result<Fido2SshSignature, SolariusError> {
+                self.inner
+                    .sign_ssh_challenge(key_handle, rp_id, flags, challenge)
+                    .await
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.solarius");
+        let sk = Arc::new(BlockingSkProvider {
+            inner: MockSecurityKeyProvider::with_default_device("Blocking Mock"),
+            started: Notify::new(),
+            release: Notify::new(),
+        });
+        let mgr = Arc::new(VaultManager::new(path, sk.clone()));
+
+        mgr.create("master-pw").await.unwrap();
+        // Release the initial evaluate_hmac_secret inside enroll_fido2
+        let enroll_handle = {
+            let mgr = mgr.clone();
+            tokio::spawn(async move { mgr.enroll_fido2("Key").await })
+        };
+        sk.started.notified().await;
+        // status() must complete without hanging while enroll_fido2 awaits touch
+        let during_enroll = tokio::time::timeout(std::time::Duration::from_secs(1), mgr.status())
+            .await
+            .expect("status() blocked during enroll_fido2")
+            .unwrap();
+        assert!(during_enroll.unlocked);
+        sk.release.notify_one();
+        enroll_handle.await.unwrap().unwrap();
+        mgr.lock().await;
+
+        let unlock_handle = {
+            let mgr = mgr.clone();
+            tokio::spawn(async move { mgr.unlock_with_password("master-pw").await })
+        };
+        sk.started.notified().await;
+        let during_unlock = tokio::time::timeout(std::time::Duration::from_secs(1), mgr.status())
+            .await
+            .expect("status() blocked during unlock_with_password")
+            .unwrap();
+        assert!(!during_unlock.unlocked);
+        sk.release.notify_one();
+        unlock_handle.await.unwrap().unwrap();
+        assert!(mgr.status().await.unwrap().unlocked);
     }
 }
