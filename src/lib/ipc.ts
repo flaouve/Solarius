@@ -1,0 +1,239 @@
+import { Channel, invoke } from '@tauri-apps/api/core';
+
+export type SolariusErrorKind =
+  | 'invalid_config'
+  | 'io'
+  | 'internal'
+  | 'vault_locked'
+  | 'vault_already_exists'
+  | 'vault_not_found'
+  | 'vault_format'
+  | 'crypto'
+  | 'invalid_credentials'
+  | 'security_key_required'
+  | 'security_key_failed'
+  | 'host_key_mismatch'
+  | 'ssh_auth_failed'
+  | 'ssh_protocol'
+  | 'session_not_found'
+  | 'invalid_input';
+
+export interface SolariusError {
+  kind: SolariusErrorKind;
+  message: string;
+}
+
+export function isSolariusError(err: unknown): err is SolariusError {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'kind' in err &&
+    'message' in err &&
+    typeof (err as SolariusError).kind === 'string' &&
+    typeof (err as SolariusError).message === 'string'
+  );
+}
+
+export function formatIpcError(err: unknown): string {
+  if (isSolariusError(err)) {
+    return err.message;
+  }
+  if (err instanceof Error) {
+    return err.message;
+  }
+  return String(err);
+}
+
+export interface AppInfo {
+  name: string;
+  version: string;
+  vault_path: string;
+}
+
+export interface Fido2KeyInfo {
+  id: string;
+  label: string;
+}
+
+export interface VaultStatus {
+  exists: boolean;
+  unlocked: boolean;
+  fido2_enabled: boolean;
+  fido2_keys: Fido2KeyInfo[];
+}
+
+export type HostAuthSummary =
+  | { type: 'password'; has_password: boolean }
+  | { type: 'key'; key_id: string }
+  | { type: 'none' };
+
+export interface HostSummary {
+  id: string;
+  group_id: string | null;
+  label: string;
+  hostname: string;
+  port: number;
+  username: string;
+  auth: HostAuthSummary;
+  notes: string;
+  tags: string[];
+}
+
+export type HostAuthEntry =
+  | { type: 'password'; password: string }
+  | { type: 'key'; key_id: string }
+  | { type: 'none' };
+
+export interface HostEntry {
+  id: string;
+  group_id: string | null;
+  label: string;
+  hostname: string;
+  port: number;
+  username: string;
+  auth: HostAuthEntry;
+  notes: string;
+  tags: string[];
+}
+
+export interface HostGroup {
+  id: string;
+  name: string;
+  parent_id: string | null;
+}
+
+export type SshKeyKindSummary =
+  | { type: 'private_key'; has_passphrase: boolean }
+  | {
+      type: 'fido2_sk';
+      key_handle_b64: string;
+      public_key_openssh: string;
+      rp_id: string;
+      application: string;
+    }
+  | { type: 'agent' };
+
+export interface SshKeySummary {
+  id: string;
+  label: string;
+  kind: SshKeyKindSummary;
+  created_at_utc: string;
+}
+
+export type SshKeyKindEntry =
+  | { type: 'private_key'; pem_or_openssh: string; passphrase: string | null }
+  | {
+      type: 'fido2_sk';
+      key_handle_b64: string;
+      public_key_openssh: string;
+      rp_id: string;
+      application: string;
+    }
+  | { type: 'agent' };
+
+export interface SshKeyEntry {
+  id: string;
+  label: string;
+  kind: SshKeyKindEntry;
+  created_at_utc: string;
+}
+
+export type ImportMode = 'replace' | 'merge';
+
+export interface ImportReport {
+  added_hosts: number;
+  renamed_hosts: number;
+  added_keys: number;
+  added_groups: number;
+}
+
+export interface HostKeyPromptData {
+  request_id: string;
+  host: string;
+  port: number;
+  key_type: string;
+  fingerprint_sha256: string;
+}
+
+export type TerminalConnectionState =
+  | { state: 'connecting' }
+  | { state: 'connected' }
+  | { state: 'disconnected'; reason: string };
+
+export type TerminalEvent =
+  | { event: 'data'; data: number[] }
+  | { event: 'host_key_prompt'; data: HostKeyPromptData }
+  | { event: 'state_changed'; data: TerminalConnectionState };
+
+export interface SolariusIpc {
+  appInfo(): Promise<AppInfo>;
+  vaultStatus(): Promise<VaultStatus>;
+  vaultCreate(password: string): Promise<void>;
+  vaultUnlock(password: string): Promise<void>;
+  vaultUnlockRecovery(recoveryKey: string): Promise<void>;
+  vaultLock(): Promise<void>;
+  vaultEnrollFido2(label: string): Promise<string>;
+  vaultListHosts(): Promise<HostSummary[]>;
+  vaultUpsertHost(host: HostEntry): Promise<HostSummary>;
+  vaultDeleteHost(id: string): Promise<void>;
+  vaultListGroups(): Promise<HostGroup[]>;
+  vaultUpsertGroup(group: HostGroup): Promise<HostGroup>;
+  vaultDeleteGroup(id: string): Promise<void>;
+  vaultListKeys(): Promise<SshKeySummary[]>;
+  vaultUpsertKey(key: SshKeyEntry): Promise<SshKeySummary>;
+  vaultDeleteKey(id: string): Promise<void>;
+  vaultExport(destPath: string): Promise<void>;
+  vaultImport(sourcePath: string, sourcePassword: string, mode: ImportMode): Promise<ImportReport>;
+  sshConnect(
+    hostId: string,
+    cols: number,
+    rows: number,
+    onEvent: (event: TerminalEvent) => void,
+  ): Promise<string>;
+  sshSendInput(sessionId: string, data: number[]): Promise<void>;
+  sshResize(sessionId: string, cols: number, rows: number): Promise<void>;
+  sshDisconnect(sessionId: string): Promise<void>;
+  sshAcceptHostKey(requestId: string, accept: boolean): Promise<void>;
+}
+
+const tauriIpc: SolariusIpc = {
+  appInfo: () => invoke<AppInfo>('app_info'),
+  vaultStatus: () => invoke<VaultStatus>('vault_status'),
+  vaultCreate: (password) => invoke<void>('vault_create', { password }),
+  vaultUnlock: (password) => invoke<void>('vault_unlock', { password }),
+  vaultUnlockRecovery: (recoveryKey) => invoke<void>('vault_unlock_recovery', { recoveryKey }),
+  vaultLock: () => invoke<void>('vault_lock'),
+  vaultEnrollFido2: (label) => invoke<string>('vault_enroll_fido2', { label }),
+  vaultListHosts: () => invoke<HostSummary[]>('vault_list_hosts'),
+  vaultUpsertHost: (host) => invoke<HostSummary>('vault_upsert_host', { host }),
+  vaultDeleteHost: (id) => invoke<void>('vault_delete_host', { id }),
+  vaultListGroups: () => invoke<HostGroup[]>('vault_list_groups'),
+  vaultUpsertGroup: (group) => invoke<HostGroup>('vault_upsert_group', { group }),
+  vaultDeleteGroup: (id) => invoke<void>('vault_delete_group', { id }),
+  vaultListKeys: () => invoke<SshKeySummary[]>('vault_list_keys'),
+  vaultUpsertKey: (key) => invoke<SshKeySummary>('vault_upsert_key', { key }),
+  vaultDeleteKey: (id) => invoke<void>('vault_delete_key', { id }),
+  vaultExport: (destPath) => invoke<void>('vault_export', { destPath }),
+  vaultImport: (sourcePath, sourcePassword, mode) =>
+    invoke<ImportReport>('vault_import', { sourcePath, sourcePassword, mode }),
+  sshConnect: (hostId, cols, rows, onEvent) => {
+    const channel = new Channel<TerminalEvent>();
+    channel.onmessage = onEvent;
+    return invoke<string>('ssh_connect', { hostId, cols, rows, onEvent: channel });
+  },
+  sshSendInput: (sessionId, data) => invoke<void>('ssh_send_input', { sessionId, data }),
+  sshResize: (sessionId, cols, rows) => invoke<void>('ssh_resize', { sessionId, cols, rows }),
+  sshDisconnect: (sessionId) => invoke<void>('ssh_disconnect', { sessionId }),
+  sshAcceptHostKey: (requestId, accept) =>
+    invoke<void>('ssh_accept_host_key', { requestId, accept }),
+};
+
+export let ipc: SolariusIpc = tauriIpc;
+
+export function setIpcClient(client: SolariusIpc): void {
+  ipc = client;
+}
+
+export function resetIpcClient(): void {
+  ipc = tauriIpc;
+}
