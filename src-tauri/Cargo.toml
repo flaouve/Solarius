@@ -1,0 +1,21 @@
+[package]
+name = "solarius"
+version = "0.1.0"
+description = "Solarius local-first password and secret manager"
+authors = ["Solarius contributors"]
+edition = "2021"
+rust-version = "1.82"
+
+[lib]
+name = "solarius_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
