@@ -9,5 +9,54 @@
     "themeLight": "light",
     "languageEn": "EN",
     "languageTr": "TR"
+  },
+  "vault": {
+    "loading": "Checking vault status...",
+    "setup": {
+      "title": "Create your vault",
+      "subtitle": "Set a master password to encrypt your SSH hosts, keys, and credentials locally.",
+      "passwordLabel": "Master password",
+      "passwordPlaceholder": "Enter a strong master password",
+      "confirmLabel": "Confirm master password",
+      "confirmPlaceholder": "Re-enter your master password",
+      "submit": "Create vault",
+      "creating": "Creating vault..."
+    },
+    "unlock": {
+      "title": "Vault locked",
+      "subtitle": "Enter your master password to unlock your encrypted SSH workspace.",
+      "passwordLabel": "Master password",
+      "passwordPlaceholder": "Enter master password",
+      "submit": "Unlock",
+      "unlocking": "Unlocking...",
+      "fido2Required": "Hardware security key required",
+      "touchSecurityKey": "Touch your YubiKey...",
+      "useRecoveryKey": "Use recovery key",
+      "useMasterPassword": "Use master password",
+      "recoveryTitle": "Unlock with recovery key",
+      "recoverySubtitle": "Enter the SOL-... recovery key generated when your hardware key was enrolled.",
+      "recoveryLabel": "Recovery key",
+      "recoveryPlaceholder": "SOL-XXXX-XXXX-XXXX",
+      "recoverySubmit": "Unlock with recovery key"
+    },
+    "recovery": {
+      "title": "Save your recovery key",
+      "copyOnceWarning": "Save this recovery key now. It will only be shown once and cannot be retrieved later.",
+      "copyButton": "Copy recovery key",
+      "copied": "Copied",
+      "copyFailed": "Could not copy automatically. Please copy the key manually.",
+      "acknowledgeClose": "I have saved my recovery key"
+    },
+    "errors": {
+      "passwordRequired": "Please enter a master password.",
+      "passwordMismatch": "Master passwords do not match.",
+      "recoveryRequired": "Please enter your recovery key.",
+      "invalidCredentials": "Incorrect master password. Please try again.",
+      "invalidRecoveryKey": "Invalid recovery key. Check the code and try again.",
+      "securityKeyRequired": "No hardware security key detected. Insert your YubiKey and try again.",
+      "securityKeyFailed": "Security key verification failed. Touch your YubiKey and try again.",
+      "vaultAlreadyExists": "A vault already exists at this location.",
+      "vaultNotFound": "No vault was found at this location."
+    }
   }
 }

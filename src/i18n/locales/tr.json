@@ -9,5 +9,54 @@
     "themeLight": "açık",
     "languageEn": "EN",
     "languageTr": "TR"
+  },
+  "vault": {
+    "loading": "Kasa durumu kontrol ediliyor...",
+    "setup": {
+      "title": "Kasanızı oluşturun",
+      "subtitle": "SSH sunucularınızı, anahtarlarınızı ve kimlik bilgilerinizi yerel olarak şifrelemek için bir ana parola belirleyin.",
+      "passwordLabel": "Ana parola",
+      "passwordPlaceholder": "Güçlü bir ana parola girin",
+      "confirmLabel": "Ana parolayı onaylayın",
+      "confirmPlaceholder": "Ana parolanızı tekrar girin",
+      "submit": "Kasa oluştur",
+      "creating": "Kasa oluşturuluyor..."
+    },
+    "unlock": {
+      "title": "Kasa kilitli",
+      "subtitle": "Şifreli SSH çalışma alanınızın kilidini açmak için ana parolanızı girin.",
+      "passwordLabel": "Ana parola",
+      "passwordPlaceholder": "Ana parolanızı girin",
+      "submit": "Kilidi aç",
+      "unlocking": "Kilidi açılıyor...",
+      "fido2Required": "Donanım güvenlik anahtarı gerekli",
+      "touchSecurityKey": "YubiKey'inize dokunun...",
+      "useRecoveryKey": "Kurtarma anahtarı kullan",
+      "useMasterPassword": "Ana parola kullan",
+      "recoveryTitle": "Kurtarma anahtarı ile kilidi aç",
+      "recoverySubtitle": "Donanım anahtarınız kaydedildiğinde oluşturulan SOL-... kurtarma anahtarını girin.",
+      "recoveryLabel": "Kurtarma anahtarı",
+      "recoveryPlaceholder": "SOL-XXXX-XXXX-XXXX",
+      "recoverySubmit": "Kurtarma anahtarı ile aç"
+    },
+    "recovery": {
+      "title": "Kurtarma anahtarınızı kaydedin",
+      "copyOnceWarning": "Bu kurtarma anahtarını şimdi kaydedin. Yalnızca bir kez gösterilir ve daha sonra geri getirilemez.",
+      "copyButton": "Kurtarma anahtarını kopyala",
+      "copied": "Kopyalandı",
+      "copyFailed": "Otomatik kopyalanamadı. Lütfen anahtarı elle kopyalayın.",
+      "acknowledgeClose": "Kurtarma anahtarımı kaydettim"
+    },
+    "errors": {
+      "passwordRequired": "Lütfen bir ana parola girin.",
+      "passwordMismatch": "Ana parolalar eşleşmiyor.",
+      "recoveryRequired": "Lütfen kurtarma anahtarınızı girin.",
+      "invalidCredentials": "Hatalı ana parola. Lütfen tekrar deneyin.",
+      "invalidRecoveryKey": "Geçersiz kurtarma anahtarı. Kodu kontrol edip tekrar deneyin.",
+      "securityKeyRequired": "Donanım güvenlik anahtarı algılanamadı. YubiKey'inizi takıp tekrar deneyin.",
+      "securityKeyFailed": "Güvenlik anahtarı doğrulaması başarısız oldu. YubiKey'inize dokunup tekrar deneyin.",
+      "vaultAlreadyExists": "Bu konumda zaten bir kasa mevcut.",
+      "vaultNotFound": "Bu konumda kasa bulunamadı."
+    }
   }
 }
