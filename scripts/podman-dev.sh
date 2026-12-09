@@ -33,7 +33,13 @@ build_common_args() {
     -v "solarius-pnpm-store:/cache/pnpm-store"
     -e "CARGO_HOME=/cache/cargo"
     -e "CARGO_TARGET_DIR=/cache/target"
+    -e "HOME=/cache/home"
+    -e "XDG_CACHE_HOME=/cache/xdg/cache"
+    -e "XDG_CONFIG_HOME=/cache/xdg/config"
+    -e "XDG_DATA_HOME=/cache/xdg/data"
+    -e "XDG_STATE_HOME=/cache/xdg/state"
     -e "npm_config_store_dir=/cache/pnpm-store"
+    -e "pnpm_config_store_dir=/cache/pnpm-store"
     -e "PNPM_STORE_PATH=/cache/pnpm-store"
   )
 

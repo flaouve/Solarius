@@ -32,4 +32,9 @@ RUN mkdir -p /opt/rust/rustup /opt/rust/cargo \
     && mkdir -p /cache/cargo/registry /cache/cargo/git /cache/target /cache/pnpm-store \
     && chmod -R 0777 /cache
 
+RUN mkdir -p /cache/home /cache/xdg/cache /cache/xdg/config /cache/xdg/data /cache/xdg/state \
+    && chmod -R 0777 /cache/home /cache/xdg
+
+ENV HOME=/cache/home XDG_CACHE_HOME=/cache/xdg/cache XDG_CONFIG_HOME=/cache/xdg/config XDG_DATA_HOME=/cache/xdg/data XDG_STATE_HOME=/cache/xdg/state
+
 WORKDIR /workspace
