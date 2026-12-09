@@ -25,7 +25,7 @@ export function SplitPaneNode({ tabId, node, activePaneId }: SplitPaneNodeProps)
 
   return (
     <Group orientation={node.direction} className="h-full w-full">
-      <Panel id={`${node.id}-first`} defaultSize="50%" minSize="15%">
+      <Panel id={`${node.id}-first`} defaultSize="50%" minSize="15%" className="h-full w-full overflow-hidden">
         <SplitPaneNode tabId={tabId} node={node.first} activePaneId={activePaneId} />
       </Panel>
       <Separator
@@ -35,7 +35,7 @@ export function SplitPaneNode({ tabId, node, activePaneId }: SplitPaneNodeProps)
             : 'h-1 bg-[var(--border-color)] transition-colors hover:bg-[var(--accent)] cursor-row-resize'
         }
       />
-      <Panel id={`${node.id}-second`} defaultSize="50%" minSize="15%">
+      <Panel id={`${node.id}-second`} defaultSize="50%" minSize="15%" className="h-full w-full overflow-hidden">
         <SplitPaneNode tabId={tabId} node={node.second} activePaneId={activePaneId} />
       </Panel>
     </Group>

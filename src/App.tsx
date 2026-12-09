@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppShell } from './components/layout/AppShell';
 import { VaultLockScreen } from './components/vault/VaultLockScreen';
@@ -13,8 +13,25 @@ export default function App() {
   const language = useSettingsStore((state) => state.language);
 
   const status = useVaultStore((state) => state.status);
+  const error = useVaultStore((state) => state.error);
   const refreshStatus = useVaultStore((state) => state.refreshStatus);
   const loadVaultData = useVaultStore((state) => state.loadVaultData);
+
+  const initializeVault = useCallback(
+    (isCancelled?: () => boolean) => {
+      return refreshStatus()
+        .then((nextStatus) => {
+          if (!isCancelled?.() && nextStatus.unlocked) {
+            return loadVaultData();
+          }
+          return undefined;
+        })
+        .catch(() => {
+          // Error state is stored in vaultStore.
+        });
+    },
+    [refreshStatus, loadVaultData],
+  );
 
   useEffect(() => {
     applyTheme(theme);
@@ -28,22 +45,34 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    refreshStatus()
-      .then((nextStatus) => {
-        if (!cancelled && nextStatus.unlocked) {
-          void loadVaultData();
-        }
-      })
-      .catch(() => {
-        // Error state is stored in vaultStore.
-      });
+    void initializeVault(() => cancelled);
 
     return () => {
       cancelled = true;
     };
-  }, [refreshStatus, loadVaultData]);
+  }, [initializeVault]);
 
   if (status === null) {
+    if (error) {
+      return (
+        <main className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-primary)] text-[var(--text-primary)]">
+          <div
+            role="alert"
+            className="w-full max-w-md rounded-xl border border-red-500/30 bg-[var(--bg-secondary)] p-6 text-center shadow-lg"
+          >
+            <p className="text-sm text-red-400">{error}</p>
+            <button
+              type="button"
+              onClick={() => void initializeVault()}
+              className="mt-4 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+            >
+              {t('common.retry')}
+            </button>
+          </div>
+        </main>
+      );
+    }
+
     return (
       <main className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-primary)] text-[var(--text-primary)]">
         <p className="text-sm opacity-75">{t('vault.loading')}</p>

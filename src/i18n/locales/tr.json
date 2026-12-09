@@ -20,7 +20,8 @@
     "close": "Kapat",
     "search": "Ara",
     "loading": "Yükleniyor...",
-    "none": "Yok"
+    "none": "Yok",
+    "retry": "Tekrar dene"
   },
   "sidebar": {
     "hosts": "Sunucular",

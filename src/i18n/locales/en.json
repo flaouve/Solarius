@@ -20,7 +20,8 @@
     "close": "Close",
     "search": "Search",
     "loading": "Loading...",
-    "none": "None"
+    "none": "None",
+    "retry": "Retry"
   },
   "sidebar": {
     "hosts": "Hosts",

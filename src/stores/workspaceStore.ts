@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { disposeTerminalRuntime } from '../components/terminal/terminalRegistry';
 import { ipc } from '../lib/ipc';
 
 export type PaneStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error';
@@ -56,6 +57,19 @@ function collectSessionIds(node: SplitNode): string[] {
     return node.sessionId ? [node.sessionId] : [];
   }
   return [...collectSessionIds(node.first), ...collectSessionIds(node.second)];
+}
+
+function collectPaneIds(node: SplitNode): string[] {
+  if (node.type === 'leaf') {
+    return [node.paneId];
+  }
+  return [...collectPaneIds(node.first), ...collectPaneIds(node.second)];
+}
+
+function disposePaneRuntimes(paneIds: string[]): void {
+  for (const paneId of paneIds) {
+    disposeTerminalRuntime(paneId);
+  }
 }
 
 function findLeaf(node: SplitNode, paneId: string): SplitLeaf | null {
@@ -143,7 +157,9 @@ async function disconnectSessions(sessionIds: string[]): Promise<void> {
   if (sessionIds.length === 0) {
     return;
   }
-  await Promise.allSettled(sessionIds.map((sessionId) => ipc.sshDisconnect(sessionId)));
+  await Promise.allSettled(
+    sessionIds.map((sessionId) => ipc.sshDisconnect(sessionId).catch(() => {})),
+  );
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
@@ -298,6 +314,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
 
     const sessionIds = collectSessionIds(removed);
+    const paneIds = collectPaneIds(removed);
+    disposePaneRuntimes(paneIds);
 
     if (nextRoot === null) {
       const nextTabs = state.tabs.filter((t) => t.tabId !== tabId);
@@ -328,6 +346,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     const tab = state.tabs[tabIndex];
     const sessionIds = collectSessionIds(tab.root);
+    const paneIds = collectPaneIds(tab.root);
+    disposePaneRuntimes(paneIds);
     const nextTabs = state.tabs.filter((t) => t.tabId !== tabId);
     const nextActiveTabId =
       state.activeTabId === tabId
@@ -341,6 +361,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   closeAllTabs: async () => {
     const state = get();
     const sessionIds = state.tabs.flatMap((tab) => collectSessionIds(tab.root));
+    const paneIds = state.tabs.flatMap((tab) => collectPaneIds(tab.root));
+    disposePaneRuntimes(paneIds);
     set({ tabs: [], activeTabId: null });
     await disconnectSessions(sessionIds);
   },

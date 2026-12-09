@@ -104,4 +104,41 @@ describe('HostList', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/password is required/i);
     expect(upsertHostSpy).not.toHaveBeenCalled();
   });
+
+  it('renders cyclic groups safely without hiding hosts and excludes descendants in GroupModal', () => {
+    useVaultStore.setState({
+      groups: [
+        { id: 'grp-a', name: 'Cycle A', parent_id: 'grp-b' },
+        { id: 'grp-b', name: 'Cycle B', parent_id: 'grp-a' },
+        { id: 'grp-c', name: 'Cycle Child', parent_id: 'grp-b' },
+      ],
+      hosts: [
+        {
+          id: 'host-in-cycle',
+          group_id: 'grp-b',
+          label: 'cycle-host',
+          hostname: '10.0.3.3',
+          port: 22,
+          username: 'ops',
+          auth: { type: 'none' },
+          notes: '',
+          tags: [],
+        },
+      ],
+    });
+
+    render(<HostList />);
+
+    expect(screen.getByText('Cycle A')).toBeInTheDocument();
+    expect(screen.getByText('Cycle B')).toBeInTheDocument();
+    expect(screen.getByText('Cycle Child')).toBeInTheDocument();
+    expect(screen.getByText('cycle-host')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /edit cycle a/i }));
+    const parentSelect = screen.getByLabelText(/parent group/i);
+    const optionTexts = Array.from(parentSelect.querySelectorAll('option')).map((o) => o.textContent);
+    expect(optionTexts).not.toContain('Cycle A');
+    expect(optionTexts).not.toContain('Cycle B');
+    expect(optionTexts).not.toContain('Cycle Child');
+  });
 });

@@ -30,8 +30,12 @@ export function Sidebar({ activeSection, onSelectSection }: SidebarProps) {
   const lockVault = useVaultStore((state) => state.lockVault);
 
   async function handleLock() {
-    await closeAllTabs();
-    await lockVault();
+    try {
+      await closeAllTabs();
+      await lockVault();
+    } catch {
+      // Error state is stored in vaultStore and surfaced in AppShell.
+    }
   }
 
   const navItems: Array<{

@@ -13,6 +13,7 @@ import { applyTheme } from '../../lib/theme';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { type SplitLeaf, useWorkspaceStore } from '../../stores/workspaceStore';
 import { TerminalPane } from './TerminalPane';
+import { disposeAllTerminalRuntimes } from './terminalRegistry';
 
 const mockTerminalInstances: Array<{
   options: Record<string, unknown>;
@@ -32,14 +33,31 @@ const mockFitAddonInstances: Array<{
 }> = [];
 
 let webglShouldThrow = false;
+let webglLoadAddonShouldThrow = false;
+const callOrder: string[] = [];
+
+const mockWebglInstances: Array<{
+  dispose: ReturnType<typeof vi.fn>;
+  onContextLoss: ReturnType<typeof vi.fn>;
+  triggerContextLoss: () => void;
+}> = [];
 
 vi.mock('@xterm/xterm', () => {
   class MockTerminal {
     options: Record<string, unknown>;
     cols = 80;
     rows = 24;
-    open = vi.fn();
-    loadAddon = vi.fn();
+    open = vi.fn(() => {
+      callOrder.push('term.open');
+    });
+    loadAddon = vi.fn((addon: unknown) => {
+      if (addon && typeof addon === 'object' && 'onContextLoss' in addon) {
+        callOrder.push('term.loadAddon(webgl)');
+        if (webglLoadAddonShouldThrow) {
+          throw new Error('WebGL loadAddon failed');
+        }
+      }
+    });
     write = vi.fn();
     onData = vi.fn(() => ({ dispose: vi.fn() }));
     dispose = vi.fn();
@@ -66,11 +84,21 @@ vi.mock('@xterm/addon-fit', () => {
 
 vi.mock('@xterm/addon-webgl', () => {
   class MockWebglAddon {
+    private contextLossCallback: (() => void) | null = null;
     dispose = vi.fn();
+    onContextLoss = vi.fn((cb: () => void) => {
+      this.contextLossCallback = cb;
+      return { dispose: vi.fn() };
+    });
+    triggerContextLoss = () => {
+      this.contextLossCallback?.();
+    };
     constructor() {
+      callOrder.push('new WebglAddon');
       if (webglShouldThrow) {
         throw new Error('WebGL2 unavailable');
       }
+      mockWebglInstances.push(this);
     }
   }
   return { WebglAddon: MockWebglAddon };
@@ -126,10 +154,14 @@ function setupSingleTab(hostId = 'host-1'): { tabId: string; leaf: SplitLeaf } {
 describe('TerminalPane', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    disposeAllTerminalRuntimes();
     mockTerminalInstances.length = 0;
     mockFitAddonInstances.length = 0;
+    mockWebglInstances.length = 0;
+    callOrder.length = 0;
     resizeObserverCallbacks = [];
     webglShouldThrow = false;
+    webglLoadAddonShouldThrow = false;
 
     vi.stubGlobal('ResizeObserver', MockResizeObserver);
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 800 });
@@ -148,6 +180,7 @@ describe('TerminalPane', () => {
   });
 
   afterEach(() => {
+    disposeAllTerminalRuntimes();
     vi.useRealTimers();
     vi.unstubAllGlobals();
     resetIpcClient();
@@ -312,10 +345,97 @@ describe('TerminalPane', () => {
       const tab = useWorkspaceStore.getState().tabs.find((t) => t.tabId === tabId);
       const updatedLeaf = tab?.root as SplitLeaf;
       expect(updatedLeaf.status).toBe('connected');
-      expect(updatedLeaf.sessionId).toBe('session-strict-2');
+      expect(updatedLeaf.sessionId).toBe('session-strict-1');
     });
 
-    expect(sshConnect).toHaveBeenCalledTimes(2);
-    expect(sshDisconnect).toHaveBeenCalledWith('session-strict-1');
+    expect(sshConnect).toHaveBeenCalledTimes(1);
+    expect(sshDisconnect).not.toHaveBeenCalled();
+  });
+
+  it('opens terminal before WebglAddon, registers onContextLoss, and falls back when loadAddon throws', async () => {
+    const sshConnect = vi.fn().mockResolvedValue('session-webgl-order');
+    setIpcClient(createMockIpc({ sshConnect }));
+    const { tabId, leaf } = setupSingleTab('host-1');
+
+    const { unmount } = render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+    await waitFor(() => {
+      expect(sshConnect).toHaveBeenCalledTimes(1);
+    });
+
+    expect(callOrder.indexOf('term.open')).toBeLessThan(callOrder.indexOf('new WebglAddon'));
+    expect(mockWebglInstances).toHaveLength(1);
+    expect(mockWebglInstances[0].onContextLoss).toHaveBeenCalledTimes(1);
+    act(() => {
+      mockWebglInstances[0].triggerContextLoss();
+    });
+    expect(mockWebglInstances[0].dispose).toHaveBeenCalledTimes(1);
+
+    unmount();
+    disposeAllTerminalRuntimes();
+    mockTerminalInstances.length = 0;
+    mockWebglInstances.length = 0;
+    webglLoadAddonShouldThrow = true;
+
+    const { tabId: tabId2, leaf: leaf2 } = setupSingleTab('host-2');
+    render(<TerminalPane tabId={tabId2} pane={leaf2} isActive={true} />);
+    await waitFor(() => {
+      expect(sshConnect).toHaveBeenCalledTimes(2);
+    });
+    expect(mockWebglInstances).toHaveLength(1);
+    expect(mockWebglInstances[0].dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves terminal runtime and Channel across unmount/remount and rejects pending prompt on closePane', async () => {
+    let capturedOnEvent: ((event: TerminalEvent) => void) | undefined;
+    const sshConnect = vi.fn().mockImplementation(async (_hostId, _cols, _rows, onEvent) => {
+      capturedOnEvent = onEvent;
+      return 'session-persist';
+    });
+    const sshAcceptHostKey = vi.fn().mockResolvedValue(undefined);
+    const sshDisconnect = vi.fn().mockResolvedValue(undefined);
+    setIpcClient(createMockIpc({ sshConnect, sshAcceptHostKey, sshDisconnect }));
+    const { tabId, leaf } = setupSingleTab('host-1');
+
+    const { unmount } = render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+    await waitFor(() => {
+      expect(sshConnect).toHaveBeenCalledTimes(1);
+    });
+
+    const term = mockTerminalInstances[0];
+    unmount();
+    expect(term.dispose).not.toHaveBeenCalled();
+
+    render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+    expect(mockTerminalInstances).toHaveLength(1);
+    expect(sshConnect).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      capturedOnEvent?.({ event: 'data', data: [65, 66] });
+    });
+    expect(term.write).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      capturedOnEvent?.({
+        event: 'host_key_prompt',
+        data: {
+          request_id: 'req-pending',
+          host: '10.0.1.5',
+          port: 22,
+          key_type: 'ssh-ed25519',
+          fingerprint_sha256: 'SHA256:xyz',
+        },
+      });
+    });
+
+    const rejectBtn = screen.getByRole('button', { name: /reject/i });
+    term.focus.mockClear();
+    fireEvent.focus(rejectBtn);
+    expect(term.focus).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await useWorkspaceStore.getState().closePane(tabId, leaf.paneId);
+    });
+    expect(sshAcceptHostKey).toHaveBeenCalledWith('req-pending', false);
+    expect(term.dispose).toHaveBeenCalledTimes(1);
   });
 });

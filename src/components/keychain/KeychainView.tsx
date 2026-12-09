@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Cpu, KeyRound, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { Cpu, KeyRound, Pencil, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { SshKeySummary } from '../../lib/ipc';
 import { useVaultStore } from '../../stores/vaultStore';
@@ -9,12 +9,22 @@ import { KeyModal } from './KeyModal';
 export function KeychainView() {
   const { t } = useTranslation();
   const keys = useVaultStore((state) => state.keys);
+  const vaultError = useVaultStore((state) => state.error);
+  const clearError = useVaultStore((state) => state.clearError);
   const deleteKey = useVaultStore((state) => state.deleteKey);
 
   const [modalState, setModalState] = useState<{ open: boolean; key: SshKeySummary | null }>({
     open: false,
     key: null,
   });
+
+  async function handleDeleteKey(keyId: string) {
+    try {
+      await deleteKey(keyId);
+    } catch {
+      // Error state is stored in vaultStore and surfaced in the alert banner.
+    }
+  }
 
   function renderMetadata(sshKey: SshKeySummary) {
     if (sshKey.kind.type === 'private_key') {
@@ -73,6 +83,23 @@ export function KeychainView() {
         </button>
       </div>
 
+      {vaultError && (
+        <div
+          role="alert"
+          className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
+        >
+          <span>{vaultError}</span>
+          <button
+            type="button"
+            onClick={clearError}
+            aria-label={t('common.close')}
+            className="rounded p-0.5 hover:bg-red-500/20 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {keys.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-color)] p-8 text-center">
           <KeyRound className="mb-3 h-8 w-8 text-[var(--text-secondary)] opacity-60" aria-hidden="true" />
@@ -107,7 +134,7 @@ export function KeychainView() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void deleteKey(sshKey.id)}
+                  onClick={() => void handleDeleteKey(sshKey.id)}
                   aria-label={`${t('keychain.deleteKey')} ${sshKey.label}`}
                   className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-red-500/15 hover:text-red-400 cursor-pointer"
                 >

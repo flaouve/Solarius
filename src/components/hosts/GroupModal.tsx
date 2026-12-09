@@ -25,7 +25,24 @@ export function GroupModal({ group, onClose }: GroupModalProps) {
   const parentSelectId = useId();
   const isEditing = Boolean(group);
 
-  const availableParents = groups.filter((g) => g.id !== group?.id);
+  const excludedIds = new Set<string>();
+  if (group) {
+    const queue = [group.id];
+    while (queue.length > 0) {
+      const currentId = queue.shift()!;
+      if (excludedIds.has(currentId)) {
+        continue;
+      }
+      excludedIds.add(currentId);
+      for (const candidate of groups) {
+        if (candidate.parent_id === currentId && !excludedIds.has(candidate.id)) {
+          queue.push(candidate.id);
+        }
+      }
+    }
+  }
+
+  const availableParents = groups.filter((g) => !excludedIds.has(g.id));
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

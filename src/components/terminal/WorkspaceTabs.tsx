@@ -1,4 +1,4 @@
-import { Columns2, Rows2, Terminal as TerminalIcon, X } from 'lucide-react';
+import { Columns2, Rows2, SquareX, Terminal as TerminalIcon, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { type PaneStatus, type SplitLeaf, type SplitNode, useWorkspaceStore } from '../../stores/workspaceStore';
 import { SplitPaneNode } from './SplitPaneNode';
@@ -36,6 +36,7 @@ export function WorkspaceTabs() {
   const activeTabId = useWorkspaceStore((state) => state.activeTabId);
   const setActiveTab = useWorkspaceStore((state) => state.setActiveTab);
   const splitPane = useWorkspaceStore((state) => state.splitPane);
+  const closePane = useWorkspaceStore((state) => state.closePane);
   const closeTab = useWorkspaceStore((state) => state.closeTab);
 
   if (tabs.length === 0) {
@@ -53,6 +54,7 @@ export function WorkspaceTabs() {
   }
 
   const activeTab = tabs.find((tab) => tab.tabId === activeTabId) ?? tabs[0];
+  const hasMultiplePanes = activeTab.root.type === 'split';
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--bg-primary)]">
@@ -64,28 +66,32 @@ export function WorkspaceTabs() {
             return (
               <div
                 key={tab.tabId}
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => setActiveTab(tab.tabId)}
-                className={`group flex max-w-[200px] shrink-0 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`group flex max-w-[200px] shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium transition-colors ${
                   isSelected
                     ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <span
-                  aria-label={t(`terminal.status.${status}`)}
-                  className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(status)}`}
-                />
-                <span className="truncate">{tab.title}</span>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setActiveTab(tab.tabId)}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-1 text-left"
+                >
+                  <span
+                    aria-label={t(`terminal.status.${status}`)}
+                    className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(status)}`}
+                  />
+                  <span className="truncate">{tab.title}</span>
+                </button>
                 <button
                   type="button"
                   aria-label={`${t('terminal.closeTab')} ${tab.title}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
+                  onClick={() => {
                     void closeTab(tab.tabId);
                   }}
-                  className="ml-0.5 rounded p-0.5 text-[var(--text-secondary)] opacity-70 transition-opacity hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] group-hover:opacity-100"
+                  className="ml-0.5 rounded p-0.5 text-[var(--text-secondary)] opacity-70 transition-opacity hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] group-hover:opacity-100 cursor-pointer"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
@@ -100,7 +106,7 @@ export function WorkspaceTabs() {
             title={t('terminal.splitHorizontal')}
             aria-label={t('terminal.splitHorizontal')}
             onClick={() => splitPane(activeTab.activePaneId, 'horizontal')}
-            className="rounded-md p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="rounded-md p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <Columns2 className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -109,10 +115,23 @@ export function WorkspaceTabs() {
             title={t('terminal.splitVertical')}
             aria-label={t('terminal.splitVertical')}
             onClick={() => splitPane(activeTab.activePaneId, 'vertical')}
-            className="rounded-md p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="rounded-md p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <Rows2 className="h-4 w-4" aria-hidden="true" />
           </button>
+          {hasMultiplePanes && (
+            <button
+              type="button"
+              title={t('terminal.closePane')}
+              aria-label={t('terminal.closePane')}
+              onClick={() => {
+                void closePane(activeTab.tabId, activeTab.activePaneId);
+              }}
+              className="rounded-md p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-red-500/15 hover:text-red-400 cursor-pointer"
+            >
+              <SquareX className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -122,6 +141,7 @@ export function WorkspaceTabs() {
           return (
             <div
               key={tab.tabId}
+              role="tabpanel"
               data-testid={`workspace-tab-panel-${tab.tabId}`}
               className={isSelected ? 'h-full w-full' : 'hidden'}
             >

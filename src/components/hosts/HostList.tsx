@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -10,6 +10,7 @@ import {
   Search,
   Server,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { HostGroup, HostSummary } from '../../lib/ipc';
@@ -40,6 +41,8 @@ export function HostList({ onOpenTerminal }: HostListProps) {
   const { t } = useTranslation();
   const hosts = useVaultStore((state) => state.hosts);
   const groups = useVaultStore((state) => state.groups);
+  const vaultError = useVaultStore((state) => state.error);
+  const clearError = useVaultStore((state) => state.clearError);
   const deleteHost = useVaultStore((state) => state.deleteHost);
   const deleteGroup = useVaultStore((state) => state.deleteGroup);
   const openTab = useWorkspaceStore((state) => state.openTab);
@@ -56,7 +59,18 @@ export function HostList({ onOpenTerminal }: HostListProps) {
   });
 
   const connectingRef = useRef<Set<string>>(new Set());
+  const connectTimersRef = useRef<Set<number>>(new Set());
   const [connectingIds, setConnectingIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const timers = connectTimersRef.current;
+    return () => {
+      for (const timer of timers) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
 
   const trimmedQuery = searchQuery.trim();
   const filteredHosts = useMemo(
@@ -94,12 +108,17 @@ export function HostList({ onOpenTerminal }: HostListProps) {
     return map;
   }, [groups, groupIds]);
 
-  function groupHasMatchingContent(groupId: string): boolean {
+  function groupHasMatchingContent(groupId: string, visited: Set<string> = new Set()): boolean {
+    if (visited.has(groupId)) {
+      return false;
+    }
+    const nextVisited = new Set(visited);
+    nextVisited.add(groupId);
     if ((hostsByGroup.get(groupId)?.length ?? 0) > 0) {
       return true;
     }
     const children = childGroupsByParent.get(groupId) ?? [];
-    return children.some((child) => groupHasMatchingContent(child.id));
+    return children.some((child) => groupHasMatchingContent(child.id, nextVisited));
   }
 
   function handleConnect(host: HostSummary) {
@@ -112,7 +131,8 @@ export function HostList({ onOpenTerminal }: HostListProps) {
     openTab(host.id, host.label);
     onOpenTerminal?.();
 
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
+      connectTimersRef.current.delete(timer);
       connectingRef.current.delete(host.id);
       setConnectingIds((prev) => {
         const next = { ...prev };
@@ -120,6 +140,23 @@ export function HostList({ onOpenTerminal }: HostListProps) {
         return next;
       });
     }, 300);
+    connectTimersRef.current.add(timer);
+  }
+
+  async function handleDeleteHost(hostId: string) {
+    try {
+      await deleteHost(hostId);
+    } catch {
+      // Error state is stored in vaultStore and surfaced in the alert banner.
+    }
+  }
+
+  async function handleDeleteGroup(groupId: string) {
+    try {
+      await deleteGroup(groupId);
+    } catch {
+      // Error state is stored in vaultStore and surfaced in the alert banner.
+    }
   }
 
   function toggleGroup(groupId: string) {
@@ -174,7 +211,7 @@ export function HostList({ onOpenTerminal }: HostListProps) {
 
           <button
             type="button"
-            onClick={() => void deleteHost(host.id)}
+            onClick={() => void handleDeleteHost(host.id)}
             aria-label={`${t('hosts.deleteHost')} ${host.label}`}
             className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-red-500/15 hover:text-red-400 cursor-pointer"
           >
@@ -185,7 +222,13 @@ export function HostList({ onOpenTerminal }: HostListProps) {
     );
   }
 
-  function renderGroupNode(group: HostGroup, depth = 0) {
+  function renderGroupNode(group: HostGroup, depth = 0, visited: Set<string> = new Set()) {
+    if (visited.has(group.id)) {
+      return null;
+    }
+    const nextVisited = new Set(visited);
+    nextVisited.add(group.id);
+
     if (trimmedQuery && !groupHasMatchingContent(group.id)) {
       return null;
     }
@@ -223,7 +266,7 @@ export function HostList({ onOpenTerminal }: HostListProps) {
             </button>
             <button
               type="button"
-              onClick={() => void deleteGroup(group.id)}
+              onClick={() => void handleDeleteGroup(group.id)}
               aria-label={`${t('hosts.deleteGroup')} ${group.name}`}
               className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-red-500/15 hover:text-red-400 cursor-pointer"
             >
@@ -235,14 +278,51 @@ export function HostList({ onOpenTerminal }: HostListProps) {
         {!isCollapsed && (
           <div className="space-y-2 pl-3">
             {groupHosts.map(renderHostCard)}
-            {childGroups.map((child) => renderGroupNode(child, depth + 1))}
+            {childGroups.map((child) => renderGroupNode(child, depth + 1, nextVisited))}
           </div>
         )}
       </div>
     );
   }
 
-  const rootGroups = childGroupsByParent.get(null) ?? [];
+  const rootGroups = useMemo(() => {
+    const roots = childGroupsByParent.get(null) ?? [];
+    const reachable = new Set<string>();
+    const queue = roots.map((g) => g.id);
+    while (queue.length > 0) {
+      const currentId = queue.shift()!;
+      if (reachable.has(currentId)) {
+        continue;
+      }
+      reachable.add(currentId);
+      for (const child of childGroupsByParent.get(currentId) ?? []) {
+        if (!reachable.has(child.id)) {
+          queue.push(child.id);
+        }
+      }
+    }
+
+    const cycleRoots: HostGroup[] = [];
+    for (const group of groups) {
+      if (!reachable.has(group.id)) {
+        cycleRoots.push(group);
+        const compQueue = [group.id];
+        while (compQueue.length > 0) {
+          const id = compQueue.shift()!;
+          if (reachable.has(id)) {
+            continue;
+          }
+          reachable.add(id);
+          for (const child of childGroupsByParent.get(id) ?? []) {
+            if (!reachable.has(child.id)) {
+              compQueue.push(child.id);
+            }
+          }
+        }
+      }
+    }
+    return [...roots, ...cycleRoots];
+  }, [childGroupsByParent, groups]);
 
   return (
     <div className="flex h-full flex-col p-6 overflow-y-auto">
@@ -281,6 +361,23 @@ export function HostList({ onOpenTerminal }: HostListProps) {
           className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] py-2 pl-9 pr-3 text-sm focus:border-[var(--accent)] focus:outline-none"
         />
       </div>
+
+      {vaultError && (
+        <div
+          role="alert"
+          className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
+        >
+          <span>{vaultError}</span>
+          <button
+            type="button"
+            onClick={clearError}
+            aria-label={t('common.close')}
+            className="rounded p-0.5 hover:bg-red-500/20 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {hosts.length === 0 && groups.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-color)] p-8 text-center">

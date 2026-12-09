@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import i18n from './i18n';
@@ -148,5 +148,27 @@ describe('App', () => {
 
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(await screen.findByText(/kasa kilitli/i)).toBeInTheDocument();
+  });
+
+  it('renders retryable error alert when initial vaultStatus fails', async () => {
+    const vaultStatus = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('IPC unavailable'))
+      .mockResolvedValueOnce({
+        exists: true,
+        unlocked: false,
+        fido2_enabled: false,
+        fido2_keys: [],
+      });
+    setIpcClient(createMockIpc({ vaultStatus }));
+
+    render(<App />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('IPC unavailable');
+
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(await screen.findByText(/vault locked/i)).toBeInTheDocument();
+    expect(vaultStatus).toHaveBeenCalledTimes(2);
   });
 });

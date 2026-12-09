@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -13,6 +13,11 @@ export function RecoveryKeyModal({ recoveryKey, onClose, isOpen = true }: Recove
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
+
+  useEffect(() => {
+    setCopied(false);
+    setCopyError(false);
+  }, [recoveryKey, isOpen]);
 
   if (!isOpen) {
     return null;
@@ -79,7 +84,7 @@ export function RecoveryKeyModal({ recoveryKey, onClose, isOpen = true }: Recove
           <button
             type="button"
             onClick={onClose}
-            className="w-full rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-slate-950 transition-opacity hover:opacity-90 cursor-pointer"
+            className="w-full rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90 cursor-pointer"
           >
             {t('vault.recovery.acknowledgeClose')}
           </button>
