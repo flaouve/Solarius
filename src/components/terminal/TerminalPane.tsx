@@ -111,7 +111,7 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
         window.clearTimeout(resizeTimer);
       }
       resizeTimer = window.setTimeout(() => {
-        if (disposed) {
+        if (disposed || container.clientWidth <= 0 || container.clientHeight <= 0) {
           return;
         }
         try {
@@ -212,6 +212,9 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
       term.dispose();
       termRef.current = null;
       fitAddonRef.current = null;
+      if (!sessionIdRef.current) {
+        useWorkspaceStore.getState().setPaneStatus(pane.paneId, 'idle');
+      }
     };
   }, [pane.paneId, pane.hostId]);
 

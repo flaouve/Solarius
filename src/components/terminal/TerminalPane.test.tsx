@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../i18n';
 import {
@@ -131,6 +132,8 @@ describe('TerminalPane', () => {
     webglShouldThrow = false;
 
     vi.stubGlobal('ResizeObserver', MockResizeObserver);
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 800 });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 600 });
 
     await i18n.changeLanguage('en');
     applyTheme('dark');
@@ -287,5 +290,32 @@ describe('TerminalPane', () => {
 
     expect(screen.queryByRole('button', { name: /trust/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /close/i })).toBeInTheDocument();
+  });
+
+  it('establishes a live session under React StrictMode double-mount', async () => {
+    let callCount = 0;
+    const sshConnect = vi.fn().mockImplementation(async () => {
+      callCount += 1;
+      return `session-strict-${callCount}`;
+    });
+    const sshDisconnect = vi.fn().mockResolvedValue(undefined);
+    setIpcClient(createMockIpc({ sshConnect, sshDisconnect }));
+    const { tabId, leaf } = setupSingleTab('host-1');
+
+    render(
+      <StrictMode>
+        <TerminalPane tabId={tabId} pane={leaf} isActive={true} />
+      </StrictMode>,
+    );
+
+    await waitFor(() => {
+      const tab = useWorkspaceStore.getState().tabs.find((t) => t.tabId === tabId);
+      const updatedLeaf = tab?.root as SplitLeaf;
+      expect(updatedLeaf.status).toBe('connected');
+      expect(updatedLeaf.sessionId).toBe('session-strict-2');
+    });
+
+    expect(sshConnect).toHaveBeenCalledTimes(2);
+    expect(sshDisconnect).toHaveBeenCalledWith('session-strict-1');
   });
 });
