@@ -10,6 +10,159 @@
     "languageEn": "EN",
     "languageTr": "TR"
   },
+  "common": {
+    "save": "Save",
+    "saving": "Saving...",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "edit": "Edit",
+    "add": "Add",
+    "close": "Close",
+    "search": "Search",
+    "loading": "Loading...",
+    "none": "None"
+  },
+  "sidebar": {
+    "hosts": "Hosts",
+    "keychain": "Keychain",
+    "sftp": "SFTP",
+    "settings": "Settings",
+    "terminal": "Terminal",
+    "lock": "Lock Vault",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar"
+  },
+  "hosts": {
+    "title": "Hosts",
+    "searchPlaceholder": "Search hosts by name, address, user, or tag...",
+    "newHost": "New Host",
+    "newGroup": "New Group",
+    "editHost": "Edit Host",
+    "editGroup": "Edit Group",
+    "deleteHost": "Delete host",
+    "deleteGroup": "Delete group",
+    "connect": "Connect",
+    "connecting": "Connecting...",
+    "connectAria": "Connect to {{label}}",
+    "ungrouped": "Ungrouped",
+    "noHosts": "No hosts yet. Add your first SSH host to get started.",
+    "noSearchResults": "No hosts match your search.",
+    "fields": {
+      "label": "Label",
+      "labelPlaceholder": "e.g. prod-api",
+      "hostname": "Hostname / IP",
+      "hostnamePlaceholder": "e.g. 10.0.1.10 or server.example.com",
+      "port": "Port",
+      "username": "Username",
+      "usernamePlaceholder": "e.g. deploy",
+      "group": "Group",
+      "authType": "Authentication",
+      "password": "Password",
+      "passwordPlaceholder": "Enter SSH password",
+      "passwordUpdatePlaceholder": "Enter password to set or update",
+      "key": "SSH Key",
+      "selectKey": "Select an SSH key...",
+      "noKeysAvailable": "No SSH keys in keychain",
+      "tags": "Tags",
+      "tagsPlaceholder": "Comma-separated (e.g. prod, api)",
+      "notes": "Notes",
+      "notesPlaceholder": "Optional connection notes"
+    },
+    "authTypes": {
+      "password": "Password",
+      "key": "SSH Key",
+      "none": "None / Interactive"
+    },
+    "errors": {
+      "labelRequired": "Host label is required.",
+      "hostnameRequired": "Hostname is required.",
+      "usernameRequired": "Username is required.",
+      "portInvalid": "Port must be between 1 and 65535.",
+      "keyRequired": "Please select an SSH key."
+    },
+    "groupFields": {
+      "name": "Group Name",
+      "namePlaceholder": "e.g. Production",
+      "parentGroup": "Parent Group",
+      "noParent": "Top-level (no parent)",
+      "nameRequired": "Group name is required."
+    }
+  },
+  "keychain": {
+    "title": "Keychain",
+    "subtitle": "Manage encrypted SSH private keys, hardware keys, and agent identities.",
+    "newKey": "Add Key",
+    "editKey": "Edit Key",
+    "deleteKey": "Delete key",
+    "noKeys": "No SSH keys stored yet.",
+    "kinds": {
+      "private_key": "Private Key (PEM / OpenSSH)",
+      "fido2_sk": "FIDO2 Security Key",
+      "agent": "SSH Agent"
+    },
+    "fields": {
+      "label": "Label",
+      "labelPlaceholder": "e.g. Work Ed25519",
+      "kind": "Key Type",
+      "privateKeyPem": "Private Key (PEM / OpenSSH)",
+      "privateKeyPlaceholder": "-----BEGIN OPENSSH PRIVATE KEY-----",
+      "passphrase": "Passphrase (optional)",
+      "passphrasePlaceholder": "Leave empty if unencrypted",
+      "publicKey": "OpenSSH Public Key",
+      "publicKeyPlaceholder": "sk-ssh-ed25519@openssh.com AAAA...",
+      "keyHandle": "Key Handle (Base64)",
+      "rpId": "Relying Party ID",
+      "application": "Application"
+    },
+    "badges": {
+      "passphraseProtected": "Passphrase protected",
+      "noPassphrase": "No passphrase",
+      "hardwareKey": "Hardware key",
+      "sshAgent": "SSH Agent"
+    },
+    "errors": {
+      "labelRequired": "Key label is required.",
+      "pemRequired": "Private key contents are required.",
+      "publicKeyRequired": "Public key is required for FIDO2 keys."
+    }
+  },
+  "sftp": {
+    "title": "SFTP File Transfer",
+    "subtitle": "Dual-pane SFTP file browser and transfer queue",
+    "phase5Note": "SFTP file transfer will be available in Phase 5."
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Customize appearance, terminal behavior, and vault security.",
+    "appearance": {
+      "title": "Appearance",
+      "theme": "Theme",
+      "themeDark": "Dark",
+      "themeLight": "Light",
+      "language": "Language",
+      "languageEn": "English (EN)",
+      "languageTr": "Türkçe (TR)"
+    },
+    "terminal": {
+      "title": "Terminal",
+      "fontFamily": "Font Family",
+      "fontSize": "Font Size (px)"
+    },
+    "security": {
+      "title": "Vault & Security",
+      "autoLockMinutes": "Auto-lock Timeout (minutes)",
+      "autoLockHint": "Set to 0 to disable automatic locking.",
+      "fido2Title": "Hardware Security Key (FIDO2 / YubiKey)",
+      "fido2Description": "Enroll a FIDO2 security key as a second factor for unlocking your vault.",
+      "fido2Label": "Key Label",
+      "fido2LabelPlaceholder": "e.g. YubiKey 5C",
+      "fido2EnrollButton": "Enroll Security Key",
+      "fido2Enrolling": "Touch your security key...",
+      "fido2EnrolledKeys": "Enrolled Keys",
+      "fido2NoKeys": "No hardware security keys enrolled.",
+      "fido2LabelRequired": "Please enter a label for your security key."
+    }
+  },
   "vault": {
     "loading": "Checking vault status...",
     "setup": {

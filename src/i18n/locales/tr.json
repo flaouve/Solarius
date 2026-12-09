@@ -10,6 +10,159 @@
     "languageEn": "EN",
     "languageTr": "TR"
   },
+  "common": {
+    "save": "Kaydet",
+    "saving": "Kaydediliyor...",
+    "cancel": "İptal",
+    "delete": "Sil",
+    "edit": "Düzenle",
+    "add": "Ekle",
+    "close": "Kapat",
+    "search": "Ara",
+    "loading": "Yükleniyor...",
+    "none": "Yok"
+  },
+  "sidebar": {
+    "hosts": "Sunucular",
+    "keychain": "Anahtarlık",
+    "sftp": "SFTP",
+    "settings": "Ayarlar",
+    "terminal": "Terminal",
+    "lock": "Kasayı Kilitle",
+    "collapse": "Kenar çubuğunu daralt",
+    "expand": "Kenar çubuğunu genişlet"
+  },
+  "hosts": {
+    "title": "Sunucular",
+    "searchPlaceholder": "Sunucuları ad, adres, kullanıcı veya etikete göre ara...",
+    "newHost": "Yeni Sunucu",
+    "newGroup": "Yeni Grup",
+    "editHost": "Sunucuyu Düzenle",
+    "editGroup": "Grubu Düzenle",
+    "deleteHost": "Sunucuyu sil",
+    "deleteGroup": "Grubu sil",
+    "connect": "Bağlan",
+    "connecting": "Bağlanıyor...",
+    "connectAria": "{{label}} sunucusuna bağlan",
+    "ungrouped": "Gruplanmamış",
+    "noHosts": "Henüz sunucu yok. Başlamak için ilk SSH sunucunuzu ekleyin.",
+    "noSearchResults": "Aramanızla eşleşen sunucu bulunamadı.",
+    "fields": {
+      "label": "Etiket",
+      "labelPlaceholder": "ör. prod-api",
+      "hostname": "Sunucu Adresi / IP",
+      "hostnamePlaceholder": "ör. 10.0.1.10 veya sunucu.ornek.com",
+      "port": "Port",
+      "username": "Kullanıcı Adı",
+      "usernamePlaceholder": "ör. deploy",
+      "group": "Grup",
+      "authType": "Kimlik Doğrulama",
+      "password": "Parola",
+      "passwordPlaceholder": "SSH parolasını girin",
+      "passwordUpdatePlaceholder": "Ayarlamak veya güncellemek için parola girin",
+      "key": "SSH Anahtarı",
+      "selectKey": "Bir SSH anahtarı seçin...",
+      "noKeysAvailable": "Anahtarlıkta SSH anahtarı yok",
+      "tags": "Etiketler",
+      "tagsPlaceholder": "Virgülle ayrılmış (ör. prod, api)",
+      "notes": "Notlar",
+      "notesPlaceholder": "İsteğe bağlı bağlantı notları"
+    },
+    "authTypes": {
+      "password": "Parola",
+      "key": "SSH Anahtarı",
+      "none": "Yok / Etkileşimli"
+    },
+    "errors": {
+      "labelRequired": "Sunucu etiketi zorunludur.",
+      "hostnameRequired": "Sunucu adresi zorunludur.",
+      "usernameRequired": "Kullanıcı adı zorunludur.",
+      "portInvalid": "Port 1 ile 65535 arasında olmalıdır.",
+      "keyRequired": "Lütfen bir SSH anahtarı seçin."
+    },
+    "groupFields": {
+      "name": "Grup Adı",
+      "namePlaceholder": "ör. Üretim",
+      "parentGroup": "Üst Grup",
+      "noParent": "Üst düzey (üst grup yok)",
+      "nameRequired": "Grup adı zorunludur."
+    }
+  },
+  "keychain": {
+    "title": "Anahtarlık",
+    "subtitle": "Şifreli SSH özel anahtarlarını, donanım anahtarlarını ve ajan kimliklerini yönetin.",
+    "newKey": "Anahtar Ekle",
+    "editKey": "Anahtarı Düzenle",
+    "deleteKey": "Anahtarı sil",
+    "noKeys": "Henüz kayıtlı SSH anahtarı yok.",
+    "kinds": {
+      "private_key": "Özel Anahtar (PEM / OpenSSH)",
+      "fido2_sk": "FIDO2 Güvenlik Anahtarı",
+      "agent": "SSH Ajanı"
+    },
+    "fields": {
+      "label": "Etiket",
+      "labelPlaceholder": "ör. İş Ed25519",
+      "kind": "Anahtar Türü",
+      "privateKeyPem": "Özel Anahtar (PEM / OpenSSH)",
+      "privateKeyPlaceholder": "-----BEGIN OPENSSH PRIVATE KEY-----",
+      "passphrase": "Parola (isteğe bağlı)",
+      "passphrasePlaceholder": "Şifresizse boş bırakın",
+      "publicKey": "OpenSSH Genel Anahtarı",
+      "publicKeyPlaceholder": "sk-ssh-ed25519@openssh.com AAAA...",
+      "keyHandle": "Anahtar Tanıtıcısı (Base64)",
+      "rpId": "Güvenen Taraf Kimliği (RP ID)",
+      "application": "Uygulama"
+    },
+    "badges": {
+      "passphraseProtected": "Parola korumalı",
+      "noPassphrase": "Parolasız",
+      "hardwareKey": "Donanım anahtarı",
+      "sshAgent": "SSH Ajanı"
+    },
+    "errors": {
+      "labelRequired": "Anahtar etiketi zorunludur.",
+      "pemRequired": "Özel anahtar içeriği zorunludur.",
+      "publicKeyRequired": "FIDO2 anahtarları için genel anahtar zorunludur."
+    }
+  },
+  "sftp": {
+    "title": "SFTP Dosya Aktarımı",
+    "subtitle": "Çift panelli SFTP dosya tarayıcısı ve aktarım kuyruğu",
+    "phase5Note": "SFTP dosya aktarımı Faz 5'te kullanılabilir olacaktır."
+  },
+  "settings": {
+    "title": "Ayarlar",
+    "subtitle": "Görünümü, terminal davranışını ve kasa güvenliğini özelleştirin.",
+    "appearance": {
+      "title": "Görünüm",
+      "theme": "Tema",
+      "themeDark": "Koyu",
+      "themeLight": "Açık",
+      "language": "Dil",
+      "languageEn": "English (EN)",
+      "languageTr": "Türkçe (TR)"
+    },
+    "terminal": {
+      "title": "Terminal",
+      "fontFamily": "Yazı Tipi Ailesi",
+      "fontSize": "Yazı Tipi Boyutu (px)"
+    },
+    "security": {
+      "title": "Kasa ve Güvenlik",
+      "autoLockMinutes": "Otomatik Kilitleme Süresi (dakika)",
+      "autoLockHint": "Otomatik kilitlemeyi devre dışı bırakmak için 0 girin.",
+      "fido2Title": "Donanım Güvenlik Anahtarı (FIDO2 / YubiKey)",
+      "fido2Description": "Kasanızın kilidini açmak için ikinci faktör olarak bir FIDO2 güvenlik anahtarı kaydedin.",
+      "fido2Label": "Anahtar Etiketi",
+      "fido2LabelPlaceholder": "ör. YubiKey 5C",
+      "fido2EnrollButton": "Güvenlik Anahtarı Kaydet",
+      "fido2Enrolling": "Güvenlik anahtarınıza dokunun...",
+      "fido2EnrolledKeys": "Kayıtlı Anahtarlar",
+      "fido2NoKeys": "Kayıtlı donanım güvenlik anahtarı yok.",
+      "fido2LabelRequired": "Lütfen güvenlik anahtarınız için bir etiket girin."
+    }
+  },
   "vault": {
     "loading": "Kasa durumu kontrol ediliyor...",
     "setup": {

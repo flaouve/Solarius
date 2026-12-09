@@ -1,75 +1,152 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { invoke } from '@tauri-apps/api/core';
 import App from './App';
 import i18n from './i18n';
+import { resetIpcClient, setIpcClient, type SolariusIpc } from './lib/ipc';
 import { applyTheme } from './lib/theme';
+import { useSettingsStore } from './stores/settingsStore';
+import { useVaultStore } from './stores/vaultStore';
+import { useWorkspaceStore } from './stores/workspaceStore';
 
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn(),
-}));
+function createMockIpc(overrides: Partial<SolariusIpc> = {}): SolariusIpc {
+  return {
+    appInfo: vi.fn().mockResolvedValue({ name: 'Solarius', version: '0.1.0', vault_path: '/tmp/v' }),
+    vaultStatus: vi.fn().mockResolvedValue({
+      exists: true,
+      unlocked: false,
+      fido2_enabled: false,
+      fido2_keys: [],
+    }),
+    vaultCreate: vi.fn().mockResolvedValue(undefined),
+    vaultUnlock: vi.fn().mockResolvedValue(undefined),
+    vaultUnlockRecovery: vi.fn().mockResolvedValue(undefined),
+    vaultLock: vi.fn().mockResolvedValue(undefined),
+    vaultEnrollFido2: vi.fn().mockResolvedValue('SOL-1234-5678'),
+    vaultListHosts: vi.fn().mockResolvedValue([]),
+    vaultUpsertHost: vi.fn(),
+    vaultDeleteHost: vi.fn().mockResolvedValue(undefined),
+    vaultListGroups: vi.fn().mockResolvedValue([]),
+    vaultUpsertGroup: vi.fn(),
+    vaultDeleteGroup: vi.fn().mockResolvedValue(undefined),
+    vaultListKeys: vi.fn().mockResolvedValue([]),
+    vaultUpsertKey: vi.fn(),
+    vaultDeleteKey: vi.fn().mockResolvedValue(undefined),
+    vaultExport: vi.fn().mockResolvedValue(undefined),
+    vaultImport: vi.fn(),
+    sshConnect: vi.fn(),
+    sshSendInput: vi.fn(),
+    sshResize: vi.fn(),
+    sshDisconnect: vi.fn().mockResolvedValue(undefined),
+    sshAcceptHostKey: vi.fn(),
+    ...overrides,
+  };
+}
 
-const mockedInvoke = vi.mocked(invoke);
-
-describe('App scaffold', () => {
+describe('App', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
-    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
     await i18n.changeLanguage('en');
     applyTheme('dark');
+    useSettingsStore.setState({
+      theme: 'dark',
+      language: 'en',
+      fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+      fontSize: 14,
+      autoLockMinutes: 15,
+    });
+    useVaultStore.setState({
+      status: null,
+      hosts: [],
+      groups: [],
+      keys: [],
+      loading: false,
+      error: null,
+    });
+    useWorkspaceStore.setState({
+      tabs: [],
+      activeTabId: null,
+    });
   });
 
   afterEach(() => {
-    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    resetIpcClient();
   });
 
-  it('renders Solarius in English by default and switches to Turkish', async () => {
-    render(<App />);
-    expect(screen.getByText('Solarius')).toBeInTheDocument();
-    expect(screen.getByText(/Local SSH Workspace/i)).toBeInTheDocument();
+  it('shows loading state while vault status is null', () => {
+    const neverResolving = new Promise<never>(() => {});
+    setIpcClient(createMockIpc({ vaultStatus: vi.fn().mockReturnValue(neverResolving) }));
 
-    fireEvent.click(screen.getByRole('button', { name: /TR/i }));
-    expect(await screen.findByText(/Yerel SSH Çalışma Alanı/i)).toBeInTheDocument();
+    render(<App />);
+    expect(screen.getByText(/checking vault status/i)).toBeInTheDocument();
   });
 
-  it('toggles data-theme between dark and light', () => {
+  it('renders VaultLockScreen when vault is locked', async () => {
+    setIpcClient(
+      createMockIpc({
+        vaultStatus: vi.fn().mockResolvedValue({
+          exists: true,
+          unlocked: false,
+          fido2_enabled: false,
+          fido2_keys: [],
+        }),
+      }),
+    );
+
     render(<App />);
-    expect(document.documentElement.dataset.theme).toBe('dark');
-    fireEvent.click(screen.getByRole('button', { name: /theme/i }));
+    expect(await screen.findByText(/vault locked/i)).toBeInTheDocument();
+  });
+
+  it('renders AppShell and loads vault data when vault is unlocked', async () => {
+    const vaultListHosts = vi.fn().mockResolvedValue([
+      {
+        id: 'h1',
+        group_id: null,
+        label: 'prod-web',
+        hostname: '10.0.0.1',
+        port: 22,
+        username: 'root',
+        auth: { type: 'none' },
+        notes: '',
+        tags: [],
+      },
+    ]);
+    setIpcClient(
+      createMockIpc({
+        vaultStatus: vi.fn().mockResolvedValue({
+          exists: true,
+          unlocked: true,
+          fido2_enabled: false,
+          fido2_keys: [],
+        }),
+        vaultListHosts,
+      }),
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(vaultListHosts).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText('prod-web')).toBeInTheDocument();
+    expect(screen.getByTestId('terminal-workspace-slot')).toBeInTheDocument();
+  });
+
+  it('initializes theme and language from settingsStore on mount', async () => {
+    useSettingsStore.setState({ theme: 'light', language: 'tr' });
+    setIpcClient(
+      createMockIpc({
+        vaultStatus: vi.fn().mockResolvedValue({
+          exists: true,
+          unlocked: false,
+          fido2_enabled: false,
+          fido2_keys: [],
+        }),
+      }),
+    );
+
+    render(<App />);
+
     expect(document.documentElement.dataset.theme).toBe('light');
-  });
-
-  it('skips invoking app_info when not running under Tauri runtime', () => {
-    render(<App />);
-    expect(mockedInvoke).not.toHaveBeenCalled();
-  });
-
-  it('invokes app_info and renders metadata when running under Tauri runtime', async () => {
-    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
-    mockedInvoke.mockResolvedValueOnce({
-      name: 'solarius',
-      version: '0.1.0',
-      vault_path: '/tmp/test.solarius',
-    });
-
-    render(<App />);
-
-    await waitFor(() => {
-      expect(mockedInvoke).toHaveBeenCalledWith('app_info');
-    });
-    expect(await screen.findByText('v0.1.0')).toBeInTheDocument();
-    expect(screen.getByText('/tmp/test.solarius')).toBeInTheDocument();
-  });
-
-  it('handles app_info IPC errors gracefully under Tauri runtime', async () => {
-    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
-    mockedInvoke.mockRejectedValueOnce(new Error('IPC unavailable'));
-
-    render(<App />);
-
-    await waitFor(() => {
-      expect(mockedInvoke).toHaveBeenCalledWith('app_info');
-    });
-    expect(screen.getByText('Solarius')).toBeInTheDocument();
+    expect(await screen.findByText(/kasa kilitli/i)).toBeInTheDocument();
   });
 });
