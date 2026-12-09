@@ -24,14 +24,14 @@ aes-gcm = "0.10"
 hkdf = "0.12"
 sha2 = "0.10"
 hmac = "0.12"
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 zeroize = { version = "1", features = ["derive"] }
 rand = "0.8"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4", "serde"] }
 async-trait = "0.1"
-chrono = { version = "0.4", features = ["serde"] }
-russh = "0.50"
+jiff = "0.2"
+russh = "0.66"
 tokio-util = { version = "0.7", features = ["rt"] }
 ctap-hid-fido2 = { version = "3.5", optional = true }
 

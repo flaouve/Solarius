@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD_NO_PAD;
 use base64::Engine;
-use chrono::Utc;
+use jiff::Timestamp;
 use russh::keys::{PublicKey, PublicKeyBase64};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -161,7 +161,7 @@ pub async fn verify_server_key(
                     key_type,
                     fingerprint_sha256: actual_fp,
                     public_key_b64: actual_b64,
-                    first_seen_utc: Utc::now().to_rfc3339(),
+                    first_seen_utc: Timestamp::now().to_string(),
                 })
                 .await?;
             Ok(())
@@ -186,7 +186,7 @@ mod tests {
     use super::*;
     use crate::security_key::mock::MockSecurityKeyProvider;
     use crate::vault::models::KnownHostEntry;
-    use rand::rngs::OsRng;
+    use crate::ssh::test_server::TestOsRng;
     use russh::keys::{Algorithm, HashAlg, PrivateKey, PublicKeyBase64};
 
     async fn create_unlocked_vault() -> (tempfile::TempDir, VaultManager) {
@@ -201,7 +201,7 @@ mod tests {
     }
 
     fn generate_test_public_key() -> PublicKey {
-        PrivateKey::random(&mut OsRng, Algorithm::Ed25519)
+        PrivateKey::random(&mut TestOsRng, Algorithm::Ed25519)
             .expect("generate ed25519 key")
             .public_key()
             .clone()

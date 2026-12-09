@@ -3,8 +3,9 @@ use std::sync::Arc;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use russh::client::{AuthResult, Handle};
+use russh::keys::agent::AgentIdentity;
 use russh::keys::{decode_secret_key, Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey};
-use russh::{CryptoVec, Signer};
+use russh::Signer;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::SolariusError;
@@ -180,10 +181,10 @@ where
         ));
     }
 
-    for pubkey in identities {
-        let hash_alg = resolve_hash_alg(handle, &pubkey.algorithm()).await?;
+    for identity in identities {
+        let hash_alg = resolve_hash_alg(handle, &identity.public_key().algorithm()).await?;
         match handle
-            .authenticate_publickey_with(username, pubkey, hash_alg, &mut agent)
+            .authenticate_publickey_with(username, identity.public_key().into_owned(), hash_alg, &mut agent)
             .await
         {
             Ok(AuthResult::Success) => return Ok(()),
@@ -250,13 +251,13 @@ impl Drop for Fido2SkSigner<'_> {
 impl Signer for Fido2SkSigner<'_> {
     type Error = Fido2SignerError;
 
-    async fn auth_publickey_sign(
+    async fn auth_sign(
         &mut self,
-        key: &PublicKey,
+        key: &AgentIdentity,
         _hash_alg: Option<HashAlg>,
-        mut to_sign: CryptoVec,
-    ) -> Result<CryptoVec, Self::Error> {
-        let alg = key.algorithm();
+        mut to_sign: Vec<u8>,
+    ) -> Result<Vec<u8>, Self::Error> {
+        let alg = key.public_key().algorithm();
         let sig = self
             .sk_provider
             .sign_ssh_challenge(&self.key_handle, &self.rp_id, self.flags, &to_sign)
@@ -339,7 +340,7 @@ fn push_ssh_bytes(buf: &mut Vec<u8>, data: &[u8]) {
 }
 
 fn append_ssh_sk_signature(
-    out: &mut CryptoVec,
+    out: &mut Vec<u8>,
     alg_name: &str,
     sig_bytes: &[u8],
     flags: u8,
@@ -347,28 +348,27 @@ fn append_ssh_sk_signature(
 ) {
     let alg_bytes = alg_name.as_bytes();
     let inner_len = 4 + alg_bytes.len() + 4 + sig_bytes.len() + 1 + 4;
-    out.extend(&(inner_len as u32).to_be_bytes());
-    out.extend(&(alg_bytes.len() as u32).to_be_bytes());
-    out.extend(alg_bytes);
-    out.extend(&(sig_bytes.len() as u32).to_be_bytes());
-    out.extend(sig_bytes);
+    out.extend_from_slice(&(inner_len as u32).to_be_bytes());
+    out.extend_from_slice(&(alg_bytes.len() as u32).to_be_bytes());
+    out.extend_from_slice(alg_bytes);
+    out.extend_from_slice(&(sig_bytes.len() as u32).to_be_bytes());
+    out.extend_from_slice(sig_bytes);
     out.push(flags);
-    out.extend(&counter.to_be_bytes());
+    out.extend_from_slice(&counter.to_be_bytes());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    use rand::rngs::OsRng;
     use russh::client;
-    use russh::keys::{Algorithm, PrivateKey};
+    use russh::keys::{Algorithm, PrivateKey, PublicKeyOrCertificate};
     use tempfile::tempdir;
     use uuid::Uuid;
 
     use crate::security_key::mock::MockSecurityKeyProvider;
     use crate::security_key::SkAlgorithm;
-    use crate::ssh::test_server::{TestServerConfig, TestSshServer};
+    use crate::ssh::test_server::{TestOsRng, TestServerConfig, TestSshServer};
     use crate::vault::models::SshKeyEntry;
 
     struct AcceptAnyHostKey;
@@ -378,7 +378,7 @@ mod tests {
 
         async fn check_server_key(
             &mut self,
-            _server_public_key: &PublicKey,
+            _server_public_key: &PublicKeyOrCertificate,
         ) -> Result<bool, Self::Error> {
             Ok(true)
         }
@@ -407,7 +407,7 @@ mod tests {
     #[tokio::test]
     async fn authenticates_with_password_and_private_key() {
         let private_key =
-            PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("generate Ed25519 key");
+            PrivateKey::random(&mut TestOsRng, Algorithm::Ed25519).expect("generate Ed25519 key");
         let public_key = private_key.public_key().clone();
         let pem = private_key
             .to_openssh(russh::keys::ssh_key::LineEnding::LF)
@@ -488,10 +488,10 @@ mod tests {
     #[tokio::test]
     async fn authenticates_with_encrypted_private_key_and_rejects_missing_key() {
         let private_key =
-            PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("generate Ed25519 key");
+            PrivateKey::random(&mut TestOsRng, Algorithm::Ed25519).expect("generate Ed25519 key");
         let public_key = private_key.public_key().clone();
         let encrypted_pem = private_key
-            .encrypt(&mut OsRng, "key-passphrase")
+            .encrypt(&mut TestOsRng, "key-passphrase")
             .expect("encrypt private key")
             .to_openssh(russh::keys::ssh_key::LineEnding::LF)
             .expect("encode encrypted OpenSSH private key");
@@ -700,7 +700,7 @@ mod tests {
 
         fn make_ed25519_identity() -> (SigningKey, PublicKey, Vec<u8>) {
             let mut seed = [0u8; 32];
-            OsRng.fill_bytes(&mut seed);
+            rand::rngs::OsRng.fill_bytes(&mut seed);
             let signing_key = SigningKey::from_bytes(&seed);
             let pubkey = PublicKey::from(Ed25519PublicKey(signing_key.verifying_key().to_bytes()));
             let blob = pubkey.public_key_bytes();

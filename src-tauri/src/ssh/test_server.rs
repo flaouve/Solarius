@@ -1,10 +1,32 @@
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, RwLock};
 
-use rand::rngs::OsRng;
-use russh::keys::{Algorithm, HashAlg, PrivateKey, PublicKey};
-use russh::server::{Auth, Config, Handler, Msg, Session};
-use russh::{Channel, ChannelId, CryptoVec, Pty};
+use rand::RngCore;
+use russh::keys::{Algorithm, HashAlg, PrivateKey, PublicKey, PublicKeyOrCertificate};
+use russh::server::{Auth, ChannelOpenHandle, Config, Handler, Msg, Session, VerifiedPublicKey};
+use russh::{Channel, ChannelId, Pty};
+
+/// Adapter bridging `rand 0.8`'s `OsRng` to `rand_core 0.10`'s `CryptoRng` for `ssh-key` 0.7 in tests.
+pub(crate) struct TestOsRng;
+
+impl ed25519_dalek::rand_core::TryRng for TestOsRng {
+    type Error = std::convert::Infallible;
+
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        Ok(rand::rngs::OsRng.next_u32())
+    }
+
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        Ok(rand::rngs::OsRng.next_u64())
+    }
+
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        rand::rngs::OsRng.fill_bytes(dst);
+        Ok(())
+    }
+}
+
+impl ed25519_dalek::rand_core::TryCryptoRng for TestOsRng {}
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
@@ -58,7 +80,7 @@ impl TestServerHandle {
     /// Replaces the server's host key with a newly generated Ed25519 key for
     /// subsequent connections (useful for MITM / host-key-rotation tests).
     pub fn rotate_host_key(&self) -> PrivateKey {
-        let new_key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519)
+        let new_key = PrivateKey::random(&mut TestOsRng, Algorithm::Ed25519)
             .expect("generate rotated Ed25519 host key");
         let mut guard = self.server_config.write().expect("server config lock");
         *guard = build_russh_config(new_key.clone());
@@ -104,7 +126,7 @@ impl TestSshServer {
     /// background, returning the bound address and a [`TestServerHandle`].
     pub async fn spawn(config: TestServerConfig) -> (SocketAddr, TestServerHandle) {
         let host_key = config.host_key.clone().unwrap_or_else(|| {
-            PrivateKey::random(&mut OsRng, Algorithm::Ed25519)
+            PrivateKey::random(&mut TestOsRng, Algorithm::Ed25519)
                 .expect("generate Ed25519 host key")
         });
 
@@ -249,9 +271,7 @@ impl Handler for TestHandler {
         if self.allow_none_auth && user == self.username {
             Ok(Auth::Accept)
         } else {
-            Ok(Auth::Reject {
-                proceed_with_methods: None,
-            })
+            Ok(Auth::reject())
         }
     }
 
@@ -259,37 +279,35 @@ impl Handler for TestHandler {
         if user == self.username && self.password.as_deref() == Some(password) {
             Ok(Auth::Accept)
         } else {
-            Ok(Auth::Reject {
-                proceed_with_methods: None,
-            })
+            Ok(Auth::reject())
         }
     }
 
     async fn auth_publickey(
         &mut self,
         user: &str,
-        key: &PublicKey,
+        key: VerifiedPublicKey<'_>,
     ) -> Result<Auth, Self::Error> {
         if user == self.username
             && self
                 .authorized_keys
                 .iter()
-                .any(|allowed| allowed.key_data() == key.key_data())
+                .any(|allowed| allowed.key_data() == key.public_key.key_data())
         {
             Ok(Auth::Accept)
         } else {
-            Ok(Auth::Reject {
-                proceed_with_methods: None,
-            })
+            Ok(Auth::reject())
         }
     }
 
     async fn channel_open_session(
         &mut self,
         _channel: Channel<Msg>,
+        reply: ChannelOpenHandle,
         _session: &mut Session,
-    ) -> Result<bool, Self::Error> {
-        Ok(true)
+    ) -> Result<(), Self::Error> {
+        reply.accept().await;
+        Ok(())
     }
 
     async fn pty_request(
@@ -342,7 +360,7 @@ impl Handler for TestHandler {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        session.data(channel, CryptoVec::from_slice(data))?;
+        session.data(channel, data.to_vec())?;
         Ok(())
     }
 }
@@ -361,7 +379,7 @@ mod tests {
 
         async fn check_server_key(
             &mut self,
-            _server_public_key: &PublicKey,
+            _server_public_key: &PublicKeyOrCertificate,
         ) -> Result<bool, Self::Error> {
             Ok(true)
         }
@@ -436,8 +454,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_ssh_server_publickey_auth() {
-        let client_key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
-        let other_key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
+        let client_key = PrivateKey::random(&mut TestOsRng, Algorithm::Ed25519).unwrap();
+        let other_key = PrivateKey::random(&mut TestOsRng, Algorithm::Ed25519).unwrap();
 
         let cfg = TestServerConfig {
             authorized_keys: vec![client_key.public_key().clone()],
