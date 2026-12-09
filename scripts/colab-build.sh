@@ -203,7 +203,7 @@ if [[ -d /content/src/src-tauri/target/release ]]; then
     -exec cp -t /content/dist-artifacts {} + 2>/dev/null || true
 fi
 if [[ -d /content/src/src-tauri/target/release/bundle ]]; then
-  find /content/src/src-tauri/target/release/bundle -type f \( -name '*.deb' -o -name '*.rpm' \) \
+  find /content/src/src-tauri/target/release/bundle -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) \
     -exec cp -t /content/dist-artifacts {} + 2>/dev/null || true
 fi
 tar -czf /content/dist-artifacts.tar.gz -C /content/dist-artifacts .
@@ -219,7 +219,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   remote_preview="$(build_remote_script)"
   indented_remote="${remote_preview//$'\n'/$'\n  '}"
   dry_output="$(cat <<EOF
-$(format_cmd tar --exclude=.git --exclude=node_modules --exclude=target --exclude=dist-artifacts -czf "$ARCHIVE_PREVIEW" -C "$REPO_ROOT" .)
+$(format_cmd tar --exclude=.git --exclude=.worktrees --exclude=node_modules --exclude=target --exclude=dist-artifacts -czf "$ARCHIVE_PREVIEW" -C "$REPO_ROOT" .)
 $(format_cmd colab "--auth=$AUTH" new -s "$SESSION" ${ACCEL_ARGS[@]+"${ACCEL_ARGS[@]}"})
 $(format_cmd colab "--auth=$AUTH" upload -s "$SESSION" "$ARCHIVE_PREVIEW" /content/src.tar.gz)
 $(format_cmd colab "--auth=$AUTH" ssh -s "$SESSION" -- bash -s)
@@ -245,7 +245,7 @@ cleanup_archive() {
 }
 trap cleanup_archive EXIT
 
-tar --exclude=.git --exclude=node_modules --exclude=target --exclude=dist-artifacts \
+tar --exclude=.git --exclude=.worktrees --exclude=node_modules --exclude=target --exclude=dist-artifacts \
   -czf "$ARCHIVE_PATH" -C "$REPO_ROOT" .
 
 trap 'colab "--auth=$AUTH" stop -s "$SESSION" >/dev/null 2>&1 || true; cleanup_archive' EXIT
@@ -259,4 +259,6 @@ if [[ "$DOWNLOAD_BUNDLE" -eq 1 ]]; then
   colab "--auth=$AUTH" download -s "$SESSION" /content/dist-artifacts.tar.gz "$REPO_ROOT/dist-artifacts/dist-artifacts.tar.gz"
   tar -xzf "$REPO_ROOT/dist-artifacts/dist-artifacts.tar.gz" -C "$REPO_ROOT/dist-artifacts"
   rm -f "$REPO_ROOT/dist-artifacts/dist-artifacts.tar.gz"
+  echo "Saved build artifacts to $REPO_ROOT/dist-artifacts:"
+  ls -lh "$REPO_ROOT/dist-artifacts"
 fi
