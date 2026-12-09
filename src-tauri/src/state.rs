@@ -34,20 +34,87 @@ impl AppState {
                         "SOLARIUS_VAULT_PATH cannot be empty".to_string(),
                     ));
                 }
+                if trimmed.contains('\0') {
+                    return Err(SolariusError::InvalidConfig(
+                        "SOLARIUS_VAULT_PATH cannot contain NUL bytes".to_string(),
+                    ));
+                }
                 let candidate = PathBuf::from(trimmed);
                 if trimmed.ends_with('/')
                     || trimmed.ends_with('\\')
                     || candidate.file_name().is_none()
-                    || candidate.is_dir()
                 {
                     return Err(SolariusError::InvalidConfig(
                         "SOLARIUS_VAULT_PATH must be a file path, not a directory".to_string(),
                     ));
                 }
+                validate_override_path(&candidate)?;
                 Ok(candidate)
             }
         }
     }
+}
+
+fn validate_override_path(candidate: &Path) -> Result<(), SolariusError> {
+    match std::fs::metadata(candidate) {
+        Ok(meta) => {
+            if meta.is_dir() {
+                return Err(SolariusError::InvalidConfig(
+                    "SOLARIUS_VAULT_PATH must be a file path, not a directory".to_string(),
+                ));
+            }
+            if let Err(err) = std::fs::File::open(candidate) {
+                return Err(SolariusError::InvalidConfig(format!(
+                    "SOLARIUS_VAULT_PATH is not readable: {err}"
+                )));
+            }
+            Ok(())
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            validate_nearest_existing_ancestor(candidate)
+        }
+        Err(err) => Err(SolariusError::InvalidConfig(format!(
+            "invalid SOLARIUS_VAULT_PATH: {err}"
+        ))),
+    }
+}
+
+fn validate_nearest_existing_ancestor(candidate: &Path) -> Result<(), SolariusError> {
+    let mut current = candidate.parent();
+    while let Some(dir) = current {
+        let check_dir = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        };
+        match std::fs::metadata(check_dir) {
+            Ok(meta) => {
+                if !meta.is_dir() {
+                    return Err(SolariusError::InvalidConfig(
+                        "SOLARIUS_VAULT_PATH parent is not a directory".to_string(),
+                    ));
+                }
+                if let Err(err) = std::fs::read_dir(check_dir) {
+                    return Err(SolariusError::InvalidConfig(format!(
+                        "SOLARIUS_VAULT_PATH parent directory is not readable: {err}"
+                    )));
+                }
+                return Ok(());
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                if dir.as_os_str().is_empty() {
+                    break;
+                }
+                current = dir.parent();
+            }
+            Err(err) => {
+                return Err(SolariusError::InvalidConfig(format!(
+                    "invalid SOLARIUS_VAULT_PATH parent directory: {err}"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -82,6 +149,76 @@ mod tests {
         ));
         assert!(matches!(
             AppState::resolve_vault_path(Some("/tmp"), &dir),
+            Err(SolariusError::InvalidConfig(_))
+        ));
+    }
+
+    #[test]
+    fn resolve_vault_path_rejects_nul_byte_override() {
+        let dir = PathBuf::from("/tmp/solarius-data");
+        assert!(matches!(
+            AppState::resolve_vault_path(Some("/tmp/bad\0.solarius"), &dir),
+            Err(SolariusError::InvalidConfig(_))
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_vault_path_rejects_unreadable_file_and_unreadable_ancestor() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base = std::env::temp_dir().join(format!("solarius-state-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        let locked_file = base.join("locked.solarius");
+        std::fs::write(&locked_file, b"data").unwrap();
+        std::fs::set_permissions(&locked_file, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let locked_dir = base.join("locked-dir");
+        std::fs::create_dir_all(&locked_dir).unwrap();
+        std::fs::set_permissions(&locked_dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let exec_only_dir = base.join("exec-only-dir");
+        std::fs::create_dir_all(&exec_only_dir).unwrap();
+        std::fs::set_permissions(&exec_only_dir, std::fs::Permissions::from_mode(0o111)).unwrap();
+
+        let regular_parent = base.join("regular-file");
+        std::fs::write(&regular_parent, b"not a dir").unwrap();
+
+        let nested_in_locked = locked_dir.join("sub/vault.solarius");
+        let nested_in_exec_only = exec_only_dir.join("sub/vault.solarius");
+        let nested_in_file = regular_parent.join("vault.solarius");
+
+        let locked_file_res =
+            AppState::resolve_vault_path(Some(locked_file.to_str().unwrap()), &base);
+        let locked_dir_res =
+            AppState::resolve_vault_path(Some(nested_in_locked.to_str().unwrap()), &base);
+        let exec_only_res =
+            AppState::resolve_vault_path(Some(nested_in_exec_only.to_str().unwrap()), &base);
+        let regular_parent_res =
+            AppState::resolve_vault_path(Some(nested_in_file.to_str().unwrap()), &base);
+
+        // Restore permissions before asserting so cleanup always runs.
+        let _ = std::fs::set_permissions(&locked_file, std::fs::Permissions::from_mode(0o600));
+        let _ = std::fs::set_permissions(&locked_dir, std::fs::Permissions::from_mode(0o700));
+        let _ = std::fs::set_permissions(&exec_only_dir, std::fs::Permissions::from_mode(0o700));
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert!(matches!(
+            locked_file_res,
+            Err(SolariusError::InvalidConfig(_))
+        ));
+        assert!(matches!(
+            locked_dir_res,
+            Err(SolariusError::InvalidConfig(_))
+        ));
+        assert!(matches!(
+            exec_only_res,
+            Err(SolariusError::InvalidConfig(_))
+        ));
+        assert!(matches!(
+            regular_parent_res,
             Err(SolariusError::InvalidConfig(_))
         ));
     }

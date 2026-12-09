@@ -4,15 +4,32 @@ pub mod commands;
 pub mod error;
 pub mod state;
 
+/// Resolves the vault file path from an optional OS environment variable value.
+fn resolve_vault_path_from_env(
+    env_value: Option<std::ffi::OsString>,
+    app_data_dir: &std::path::Path,
+) -> Result<std::path::PathBuf, error::SolariusError> {
+    match env_value {
+        None => state::AppState::resolve_vault_path(None, app_data_dir),
+        Some(os_val) => {
+            let utf8 = os_val.to_str().ok_or_else(|| {
+                error::SolariusError::InvalidConfig(
+                    "SOLARIUS_VAULT_PATH is not valid UTF-8".to_string(),
+                )
+            })?;
+            state::AppState::resolve_vault_path(Some(utf8), app_data_dir)
+        }
+    }
+}
+
 /// Configures and runs the Tauri desktop application.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
-            let env_override = std::env::var("SOLARIUS_VAULT_PATH").ok();
-            let vault_path =
-                state::AppState::resolve_vault_path(env_override.as_deref(), &app_data_dir)?;
+            let env_override = std::env::var_os("SOLARIUS_VAULT_PATH");
+            let vault_path = resolve_vault_path_from_env(env_override, &app_data_dir)?;
             if let Some(parent) = vault_path.parent() {
                 if !parent.as_os_str().is_empty() {
                     std::fs::create_dir_all(parent)?;
@@ -24,4 +41,34 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![commands::app::app_info])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn resolve_vault_path_from_env_uses_default_when_none() {
+        let dir = Path::new("/tmp/solarius-data");
+        let resolved = resolve_vault_path_from_env(None, dir).unwrap();
+        assert_eq!(
+            resolved,
+            PathBuf::from("/tmp/solarius-data/default.solarius")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_vault_path_from_env_rejects_non_utf8() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let dir = Path::new("/tmp/solarius-data");
+        let bad_env = OsString::from_vec(vec![0xff, 0xfe]);
+        assert!(matches!(
+            resolve_vault_path_from_env(Some(bad_env), dir),
+            Err(error::SolariusError::InvalidConfig(_))
+        ));
+    }
 }
