@@ -1,0 +1,13 @@
+{
+  "app": {
+    "name": "Solarius",
+    "subtitle": "Local SSH Workspace"
+  },
+  "controls": {
+    "themeToggle": "Toggle theme ({{mode}})",
+    "themeDark": "dark",
+    "themeLight": "light",
+    "languageEn": "EN",
+    "languageTr": "TR"
+  }
+}

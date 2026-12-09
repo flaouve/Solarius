@@ -1,0 +1,13 @@
+{
+  "app": {
+    "name": "Solarius",
+    "subtitle": "Yerel SSH Çalışma Alanı"
+  },
+  "controls": {
+    "themeToggle": "Tema değiştir ({{mode}})",
+    "themeDark": "koyu",
+    "themeLight": "açık",
+    "languageEn": "EN",
+    "languageTr": "TR"
+  }
+}
