@@ -2,7 +2,9 @@ use tauri::Manager;
 
 pub mod commands;
 pub mod error;
+pub mod security_key;
 pub mod state;
+pub mod vault;
 
 /// Resolves the vault file path from an optional OS environment variable value.
 fn resolve_vault_path_from_env(
@@ -38,7 +40,26 @@ pub fn run() {
             app.manage(state::AppState::new(vault_path));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![commands::app::app_info])
+        .invoke_handler(tauri::generate_handler![
+            commands::app::app_info,
+            commands::vault::vault_status,
+            commands::vault::vault_create,
+            commands::vault::vault_unlock,
+            commands::vault::vault_unlock_recovery,
+            commands::vault::vault_lock,
+            commands::vault::vault_enroll_fido2,
+            commands::vault::vault_list_hosts,
+            commands::vault::vault_upsert_host,
+            commands::vault::vault_delete_host,
+            commands::vault::vault_list_groups,
+            commands::vault::vault_upsert_group,
+            commands::vault::vault_delete_group,
+            commands::vault::vault_list_keys,
+            commands::vault::vault_upsert_key,
+            commands::vault::vault_delete_key,
+            commands::vault::vault_export,
+            commands::vault::vault_import,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -54,7 +75,26 @@ mod tests {
     fn app_info_command_returns_package_metadata() {
         let app = tauri::test::mock_builder()
             .manage(AppState::new(PathBuf::from("/tmp/test.solarius")))
-            .invoke_handler(tauri::generate_handler![commands::app::app_info])
+            .invoke_handler(tauri::generate_handler![
+                commands::app::app_info,
+                commands::vault::vault_status,
+                commands::vault::vault_create,
+                commands::vault::vault_unlock,
+                commands::vault::vault_unlock_recovery,
+                commands::vault::vault_lock,
+                commands::vault::vault_enroll_fido2,
+                commands::vault::vault_list_hosts,
+                commands::vault::vault_upsert_host,
+                commands::vault::vault_delete_host,
+                commands::vault::vault_list_groups,
+                commands::vault::vault_upsert_group,
+                commands::vault::vault_delete_group,
+                commands::vault::vault_list_keys,
+                commands::vault::vault_upsert_key,
+                commands::vault::vault_delete_key,
+                commands::vault::vault_export,
+                commands::vault::vault_import,
+            ])
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
         let state = app.state::<AppState>();
