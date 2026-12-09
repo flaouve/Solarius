@@ -92,4 +92,16 @@ describe('HostList', () => {
 
     expect(openTabSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('requires password when editing a password-authenticated host with blank password', () => {
+    const upsertHostSpy = vi.spyOn(useVaultStore.getState(), 'upsertHost');
+
+    render(<HostList />);
+
+    fireEvent.click(screen.getByRole('button', { name: /edit prod-api/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/password is required/i);
+    expect(upsertHostSpy).not.toHaveBeenCalled();
+  });
 });

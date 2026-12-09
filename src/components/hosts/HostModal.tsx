@@ -71,6 +71,10 @@ export function HostModal({ host, defaultGroupId = null, onClose }: HostModalPro
       setErrorMessage(t('hosts.errors.portInvalid'));
       return;
     }
+    if (authType === 'password' && password.length === 0) {
+      setErrorMessage(t('hosts.errors.passwordRequired'));
+      return;
+    }
     if (authType === 'key' && !keyId) {
       setErrorMessage(t('hosts.errors.keyRequired'));
       return;

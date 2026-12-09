@@ -78,6 +78,7 @@
       "hostnameRequired": "Hostname is required.",
       "usernameRequired": "Username is required.",
       "portInvalid": "Port must be between 1 and 65535.",
+      "passwordRequired": "Password is required for password authentication.",
       "keyRequired": "Please select an SSH key."
     },
     "groupFields": {

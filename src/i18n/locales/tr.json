@@ -78,6 +78,7 @@
       "hostnameRequired": "Sunucu adresi zorunludur.",
       "usernameRequired": "Kullanıcı adı zorunludur.",
       "portInvalid": "Port 1 ile 65535 arasında olmalıdır.",
+      "passwordRequired": "Parola kimlik doğrulaması için parola zorunludur.",
       "keyRequired": "Lütfen bir SSH anahtarı seçin."
     },
     "groupFields": {
