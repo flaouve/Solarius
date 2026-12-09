@@ -19,6 +19,8 @@ pub struct TestServerConfig {
     pub authorized_keys: Vec<PublicKey>,
     /// Optional explicit server host key; generated randomly if `None`.
     pub host_key: Option<PrivateKey>,
+    /// Whether `none` authentication is accepted for `username`.
+    pub allow_none_auth: bool,
 }
 
 impl Default for TestServerConfig {
@@ -28,6 +30,7 @@ impl Default for TestServerConfig {
             password: Some("testpass".to_string()),
             authorized_keys: Vec::new(),
             host_key: None,
+            allow_none_auth: false,
         }
     }
 }
@@ -134,6 +137,7 @@ impl TestSshServer {
                             password: config.password.clone(),
                             authorized_keys: config.authorized_keys.clone(),
                             recorded_window_sizes: Arc::clone(&loop_sizes),
+                            allow_none_auth: config.allow_none_auth,
                         };
                         let conn_cancel = loop_cancel.clone();
                         let abortable = AbortableStream::new(stream, conn_cancel.clone());
@@ -235,10 +239,21 @@ struct TestHandler {
     password: Option<String>,
     authorized_keys: Vec<PublicKey>,
     recorded_window_sizes: Arc<Mutex<Vec<(u32, u32)>>>,
+    allow_none_auth: bool,
 }
 
 impl Handler for TestHandler {
     type Error = russh::Error;
+
+    async fn auth_none(&mut self, user: &str) -> Result<Auth, Self::Error> {
+        if self.allow_none_auth && user == self.username {
+            Ok(Auth::Accept)
+        } else {
+            Ok(Auth::Reject {
+                proceed_with_methods: None,
+            })
+        }
+    }
 
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
         if user == self.username && self.password.as_deref() == Some(password) {

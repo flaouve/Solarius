@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use russh::client::{self, Handler};
 use russh::keys::PublicKey;
@@ -7,7 +8,7 @@ use russh::{ChannelMsg, Disconnect};
 use tokio::sync::{mpsc, RwLock};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::error::SolariusError;
 use crate::ssh::auth::authenticate_session;
@@ -18,6 +19,7 @@ use crate::vault::manager::VaultManager;
 const MIN_TERMINAL_DIM: u16 = 1;
 const MAX_TERMINAL_DIM: u16 = 1000;
 const COMMAND_CHANNEL_CAPACITY: usize = 256;
+const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Event sink abstracting Tauri IPC channels and offline `mpsc` test channels.
 #[derive(Clone)]
@@ -49,7 +51,7 @@ impl TerminalEventSink {
 }
 
 enum SessionCommand {
-    Input(Vec<u8>),
+    Input(Zeroizing<Vec<u8>>),
     Resize { cols: u16, rows: u16 },
 }
 
@@ -58,11 +60,17 @@ struct SessionHandle {
     cancel: CancellationToken,
 }
 
+struct LockGeneration {
+    epoch: u64,
+    token: CancellationToken,
+}
+
 /// Manages active `russh` SSH client sessions, PTY I/O streaming, and TOFU host-key prompts.
 pub struct SshSessionManager {
     vault: Arc<VaultManager>,
     sessions: Arc<RwLock<HashMap<Uuid, SessionHandle>>>,
     pending_host_keys: PendingHostKeyRegistry,
+    lock_state: Mutex<LockGeneration>,
 }
 
 impl std::fmt::Debug for SshSessionManager {
@@ -78,7 +86,26 @@ impl SshSessionManager {
             vault,
             sessions: Arc::new(RwLock::new(HashMap::new())),
             pending_host_keys: PendingHostKeyRegistry::new(),
+            lock_state: Mutex::new(LockGeneration {
+                epoch: 0,
+                token: CancellationToken::new(),
+            }),
         }
+    }
+
+    fn snapshot_lock_state(&self) -> (u64, CancellationToken) {
+        let guard = self
+            .lock_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (guard.epoch, guard.token.clone())
+    }
+
+    fn current_lock_epoch(&self) -> u64 {
+        self.lock_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .epoch
     }
 
     /// Connects to the vault host identified by `host_id`, opens a PTY shell, and starts
@@ -92,16 +119,18 @@ impl SshSessionManager {
     ) -> Result<Uuid, SolariusError> {
         validate_terminal_dimensions(cols, rows)?;
 
-        let mut hosts = self.vault.list_hosts().await?;
-        let mut host = hosts
+        let (connect_epoch, lock_cancel) = self.snapshot_lock_state();
+
+        let mut hosts = Zeroizing::new(self.vault.list_hosts().await?);
+        let idx = hosts
             .iter()
             .position(|entry| entry.id == host_id)
-            .map(|idx| hosts.swap_remove(idx))
             .ok_or_else(|| SolariusError::InvalidInput(format!("host {host_id} not found")))?;
-        hosts.zeroize();
+        let host = Zeroizing::new(hosts.swap_remove(idx));
+        drop(hosts);
 
-        if host.hostname.trim().is_empty() || host.port == 0 {
-            host.zeroize();
+        let hostname = host.hostname.trim().to_string();
+        if hostname.is_empty() || host.port == 0 {
             return Err(SolariusError::InvalidInput(
                 "host must specify a non-empty hostname and non-zero port".to_string(),
             ));
@@ -112,7 +141,7 @@ impl SshSessionManager {
         let last_check_error = Arc::new(Mutex::new(None));
         let handler = SshClientHandler {
             vault: Arc::clone(&self.vault),
-            host: host.hostname.clone(),
+            host: hostname.clone(),
             port: host.port,
             registry: self.pending_host_keys.clone(),
             sink: sink.clone(),
@@ -120,12 +149,19 @@ impl SshSessionManager {
         };
 
         let client_config = Arc::new(client::Config::default());
-        let connect_res =
-            client::connect(client_config, (host.hostname.as_str(), host.port), handler).await;
+        let connect_res = tokio::select! {
+            biased;
+            _ = lock_cancel.cancelled() => {
+                sink.send(TerminalEvent::StateChanged(SessionState::Disconnected {
+                    reason: SolariusError::VaultLocked.to_string(),
+                }));
+                return Err(SolariusError::VaultLocked);
+            }
+            res = client::connect(client_config, (hostname.as_str(), host.port), handler) => res,
+        };
         let mut handle = match connect_res {
             Ok(h) => h,
             Err(err) => {
-                host.zeroize();
                 let mapped = last_check_error
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
@@ -138,37 +174,76 @@ impl SshSessionManager {
             }
         };
 
-        let auth_res = authenticate_session(
-            &mut handle,
-            &host.username,
-            &host.auth,
-            &self.vault,
-            self.vault.security_key().as_ref(),
-        )
-        .await;
-        host.zeroize();
-        if let Err(err) = auth_res {
-            let _ = handle
-                .disconnect(Disconnect::ByApplication, "", "en")
-                .await;
+        if self.current_lock_epoch() != connect_epoch || lock_cancel.is_cancelled() {
+            disconnect_handle_with_timeout(&handle).await;
+            sink.send(TerminalEvent::StateChanged(SessionState::Disconnected {
+                reason: SolariusError::VaultLocked.to_string(),
+            }));
+            return Err(SolariusError::VaultLocked);
+        }
+        if let Err(err) = self.vault.ensure_unlocked().await {
+            disconnect_handle_with_timeout(&handle).await;
             sink.send(TerminalEvent::StateChanged(SessionState::Disconnected {
                 reason: err.to_string(),
             }));
             return Err(err);
         }
 
-        let channel = match open_pty_shell(&mut handle, cols, rows).await {
-            Ok(ch) => ch,
-            Err(err) => {
-                let _ = handle
-                    .disconnect(Disconnect::ByApplication, "", "en")
-                    .await;
+        let auth_res = tokio::select! {
+            biased;
+            _ = lock_cancel.cancelled() => {
+                drop(host);
+                disconnect_handle_with_timeout(&handle).await;
                 sink.send(TerminalEvent::StateChanged(SessionState::Disconnected {
-                    reason: err.to_string(),
+                    reason: SolariusError::VaultLocked.to_string(),
                 }));
-                return Err(err);
+                return Err(SolariusError::VaultLocked);
+            }
+            res = authenticate_session(
+                &mut handle,
+                &host.username,
+                &host.auth,
+                &self.vault,
+                self.vault.security_key().as_ref(),
+            ) => res,
+        };
+        drop(host);
+        if let Err(err) = auth_res {
+            disconnect_handle_with_timeout(&handle).await;
+            sink.send(TerminalEvent::StateChanged(SessionState::Disconnected {
+                reason: err.to_string(),
+            }));
+            return Err(err);
+        }
+
+        let channel = tokio::select! {
+            biased;
+            _ = lock_cancel.cancelled() => {
+                disconnect_handle_with_timeout(&handle).await;
+                sink.send(TerminalEvent::StateChanged(SessionState::Disconnected {
+                    reason: SolariusError::VaultLocked.to_string(),
+                }));
+                return Err(SolariusError::VaultLocked);
+            }
+            res = open_pty_shell(&mut handle, cols, rows) => match res {
+                Ok(ch) => ch,
+                Err(err) => {
+                    disconnect_handle_with_timeout(&handle).await;
+                    sink.send(TerminalEvent::StateChanged(SessionState::Disconnected {
+                        reason: err.to_string(),
+                    }));
+                    return Err(err);
+                }
             }
         };
+
+        if let Err(err) = self.vault.ensure_unlocked().await {
+            disconnect_handle_with_timeout(&handle).await;
+            sink.send(TerminalEvent::StateChanged(SessionState::Disconnected {
+                reason: err.to_string(),
+            }));
+            return Err(err);
+        }
 
         let session_id = Uuid::new_v4();
         let (cmd_tx, cmd_rx) = mpsc::channel(COMMAND_CHANNEL_CAPACITY);
@@ -176,6 +251,14 @@ impl SshSessionManager {
 
         {
             let mut guard = self.sessions.write().await;
+            if self.current_lock_epoch() != connect_epoch || lock_cancel.is_cancelled() {
+                drop(guard);
+                disconnect_handle_with_timeout(&handle).await;
+                sink.send(TerminalEvent::StateChanged(SessionState::Disconnected {
+                    reason: SolariusError::VaultLocked.to_string(),
+                }));
+                return Err(SolariusError::VaultLocked);
+            }
             guard.insert(
                 session_id,
                 SessionHandle {
@@ -196,6 +279,7 @@ impl SshSessionManager {
             cancel,
             sink,
             sessions,
+            last_check_error,
         ));
 
         Ok(session_id)
@@ -210,7 +294,7 @@ impl SshSessionManager {
                 .map(|s| s.cmd_tx.clone())
                 .ok_or(SolariusError::SessionNotFound(session_id))?
         };
-        tx.send(SessionCommand::Input(data))
+        tx.send(SessionCommand::Input(Zeroizing::new(data)))
             .await
             .map_err(|_| SolariusError::SessionNotFound(session_id))
     }
@@ -253,6 +337,16 @@ impl SshSessionManager {
 
     /// Disconnects all active SSH sessions (e.g., when locking the vault).
     pub async fn disconnect_all(&self) {
+        {
+            let mut guard = self
+                .lock_state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.token.cancel();
+            guard.epoch = guard.epoch.wrapping_add(1);
+            guard.token = CancellationToken::new();
+        }
+        self.pending_host_keys.cancel_all();
         let handles: Vec<SessionHandle> = {
             let mut guard = self.sessions.write().await;
             guard.drain().map(|(_, handle)| handle).collect()
@@ -261,6 +355,14 @@ impl SshSessionManager {
             handle.cancel.cancel();
         }
     }
+}
+
+async fn disconnect_handle_with_timeout(handle: &client::Handle<SshClientHandler>) {
+    let _ = tokio::time::timeout(
+        DISCONNECT_TIMEOUT,
+        handle.disconnect(Disconnect::ByApplication, "", "en"),
+    )
+    .await;
 }
 
 fn validate_terminal_dimensions(cols: u16, rows: u16) -> Result<(), SolariusError> {
@@ -302,6 +404,7 @@ async fn open_pty_shell<H: Handler>(
     Ok(channel)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_session_loop(
     session_id: Uuid,
     handle: client::Handle<SshClientHandler>,
@@ -310,6 +413,7 @@ async fn run_session_loop(
     cancel: CancellationToken,
     sink: TerminalEventSink,
     sessions: Arc<RwLock<HashMap<Uuid, SessionHandle>>>,
+    last_check_error: Arc<Mutex<Option<SolariusError>>>,
 ) {
     let mut reason = "session closed".to_string();
 
@@ -317,15 +421,20 @@ async fn run_session_loop(
         tokio::select! {
             _ = cancel.cancelled() => {
                 reason = "disconnected".to_string();
-                let _ = channel.eof().await;
-                let _ = channel.close().await;
-                let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
+                let _ = tokio::time::timeout(DISCONNECT_TIMEOUT, async {
+                    let _ = channel.eof().await;
+                    let _ = channel.close().await;
+                    let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
+                })
+                .await;
                 break;
             }
             cmd = cmd_rx.recv() => {
                 match cmd {
                     Some(SessionCommand::Input(bytes)) => {
-                        if let Err(err) = channel.data(&bytes[..]).await {
+                        let send_res = channel.data(&bytes[..]).await;
+                        drop(bytes);
+                        if let Err(err) = send_res {
                             reason = err.to_string();
                             break;
                         }
@@ -360,6 +469,14 @@ async fn run_session_loop(
                 }
             }
         }
+    }
+
+    if let Some(check_err) = last_check_error
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .take()
+    {
+        reason = check_err.to_string();
     }
 
     {
@@ -739,5 +856,107 @@ mod tests {
             .await
             .expect_err("expected SessionNotFound after vault lock");
         assert!(matches!(err, SolariusError::SessionNotFound(id) if id == session_id));
+    }
+
+    #[tokio::test]
+    async fn connect_rejects_invalid_terminal_dimensions() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("vault.solarius");
+        let sk = Arc::new(MockSecurityKeyProvider::with_default_device("Mock"));
+        let vault = Arc::new(VaultManager::new(path, sk));
+        vault.create("test-master-password").await.expect("create");
+
+        let manager = SshSessionManager::new(vault);
+        let host_id = Uuid::new_v4();
+
+        for (cols, rows) in [(0, 24), (1001, 24), (80, 0), (80, 1001)] {
+            let (tx, _rx) = mpsc::unbounded_channel();
+            let err = manager
+                .connect(host_id, cols, rows, TerminalEventSink::Mpsc(tx))
+                .await
+                .expect_err("expected InvalidInput for out-of-bounds dimensions");
+            assert!(
+                matches!(err, SolariusError::InvalidInput(_)),
+                "expected InvalidInput for {cols}x{rows}, got {err:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn vault_lock_cancels_inflight_connect_during_tofu_prompt() {
+        let (addr, _server_handle) = TestSshServer::spawn(TestServerConfig::default()).await;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("vault.solarius");
+        let sk = Arc::new(MockSecurityKeyProvider::with_default_device("Mock"));
+        let state = AppState::with_security_key_provider(path, sk);
+
+        state.vault().create("test-master-password").await.unwrap();
+        let host_id = Uuid::new_v4();
+        state
+            .vault()
+            .upsert_host(HostEntry {
+                id: host_id,
+                group_id: None,
+                label: "In-Flight Host".to_string(),
+                hostname: addr.ip().to_string(),
+                port: addr.port(),
+                username: "testuser".to_string(),
+                auth: HostAuthMethod::Password {
+                    password: "testpass".to_string(),
+                },
+                notes: String::new(),
+                tags: Vec::new(),
+            })
+            .await
+            .unwrap();
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let ssh = Arc::clone(state.ssh());
+        let connect_task = tokio::spawn(async move {
+            ssh.connect(host_id, 80, 24, TerminalEventSink::Mpsc(tx))
+                .await
+        });
+
+        // Wait until the TOFU prompt is emitted (connect is now blocked mid-handshake).
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let prompt_id = loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let event = tokio::time::timeout(remaining, rx.recv())
+                .await
+                .expect("timed out waiting for HostKeyPrompt")
+                .expect("event channel closed");
+            if let TerminalEvent::HostKeyPrompt { request_id, .. } = event {
+                break request_id;
+            }
+        };
+
+        // Lock the vault while connect() is awaiting TOFU confirmation.
+        state.vault().lock().await;
+
+        let connect_err = tokio::time::timeout(Duration::from_secs(5), connect_task)
+            .await
+            .expect("connect_task did not abort promptly on vault lock")
+            .expect("join connect_task")
+            .expect_err("expected VaultLocked");
+        assert!(
+            matches!(connect_err, SolariusError::VaultLocked),
+            "expected VaultLocked, got {connect_err:?}"
+        );
+
+        let resolve_err = state
+            .ssh()
+            .accept_host_key(prompt_id, true)
+            .expect_err("pending TOFU prompt must be cancelled on vault lock");
+        assert!(matches!(resolve_err, SolariusError::InvalidInput(_)));
+
+        state
+            .vault()
+            .unlock_with_password("test-master-password")
+            .await
+            .expect("unlock vault");
+        assert!(
+            state.vault().list_known_hosts().await.unwrap().is_empty(),
+            "cancelled TOFU prompt must not persist known host"
+        );
     }
 }

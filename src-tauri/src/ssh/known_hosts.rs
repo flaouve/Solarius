@@ -75,6 +75,26 @@ impl PendingHostKeyRegistry {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         guard.remove(&request_id);
     }
+
+    /// Cancels all pending host-key prompts by draining the registry and dropping their senders.
+    pub fn cancel_all(&self) {
+        let mut guard = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.clear();
+    }
+}
+
+struct PendingPromptGuard<'a> {
+    registry: &'a PendingHostKeyRegistry,
+    request_id: Uuid,
+}
+
+impl Drop for PendingPromptGuard<'_> {
+    fn drop(&mut self) {
+        self.registry.remove(self.request_id);
+    }
 }
 
 /// Computes the `SHA256:<unpadded_b64>` fingerprint of an SSH public key's wire encoding.
@@ -100,6 +120,7 @@ pub async fn verify_server_key(
     registry: &PendingHostKeyRegistry,
     on_prompt: impl FnOnce(HostKeyPromptPayload),
 ) -> Result<(), SolariusError> {
+    let host = host.trim();
     let actual_fp = compute_sha256_fingerprint(key);
     let actual_b64 = key.public_key_base64();
     let key_type = key.algorithm().as_str().to_string();
@@ -119,6 +140,10 @@ pub async fn verify_server_key(
     }
 
     let (request_id, rx) = registry.register_prompt();
+    let _prompt_guard = PendingPromptGuard {
+        registry,
+        request_id,
+    };
     on_prompt(HostKeyPromptPayload {
         request_id,
         host: host.to_string(),
@@ -331,6 +356,34 @@ mod tests {
         let err = registry
             .resolve(Uuid::new_v4(), true)
             .expect_err("unknown id should fail");
+        assert!(matches!(err, SolariusError::InvalidInput(_)));
+    }
+
+    #[tokio::test]
+    async fn dropped_verify_server_key_future_cleans_up_pending_registry() {
+        let (_dir, vault) = create_unlocked_vault().await;
+        let vault = Arc::new(vault);
+        let key = generate_test_public_key();
+        let registry = PendingHostKeyRegistry::new();
+        let (prompt_tx, prompt_rx) = oneshot::channel::<HostKeyPromptPayload>();
+
+        let vault_clone = Arc::clone(&vault);
+        let key_clone = key.clone();
+        let reg_clone = registry.clone();
+        let handle = tokio::spawn(async move {
+            let _ = verify_server_key(&vault_clone, "127.0.0.1", 2222, &key_clone, &reg_clone, |payload| {
+                let _ = prompt_tx.send(payload);
+            })
+            .await;
+        });
+
+        let payload = prompt_rx.await.expect("receive prompt");
+        handle.abort();
+        let _ = handle.await;
+
+        let err = registry
+            .resolve(payload.request_id, true)
+            .expect_err("aborted prompt must be removed from registry");
         assert!(matches!(err, SolariusError::InvalidInput(_)));
     }
 }
