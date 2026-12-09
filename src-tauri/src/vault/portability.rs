@@ -3,7 +3,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::SolariusError;
 use crate::vault::crypto::{derive_argon2id_kek, unwrap_key};
@@ -76,6 +76,7 @@ pub async fn import_vault(
                     added_keys: source_payload.keys.len(),
                     added_groups: source_payload.groups.len(),
                 };
+                target.zeroize();
                 *target = (*source_payload).clone();
                 Ok(report)
             }

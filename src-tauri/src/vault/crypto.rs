@@ -89,6 +89,24 @@ pub fn derive_argon2id_kek(
             params.alg
         )));
     }
+    if !(1024..=1_048_576).contains(&params.m_cost) {
+        return Err(SolariusError::VaultFormat(format!(
+            "Argon2id m_cost {} out of allowed range (1024..=1048576)",
+            params.m_cost
+        )));
+    }
+    if !(1..=64).contains(&params.t_cost) {
+        return Err(SolariusError::VaultFormat(format!(
+            "Argon2id t_cost {} out of allowed range (1..=64)",
+            params.t_cost
+        )));
+    }
+    if !(1..=64).contains(&params.p_cost) {
+        return Err(SolariusError::VaultFormat(format!(
+            "Argon2id p_cost {} out of allowed range (1..=64)",
+            params.p_cost
+        )));
+    }
     let argon_params = Params::new(params.m_cost, params.t_cost, params.p_cost, Some(32))
         .map_err(|e| SolariusError::Crypto(format!("invalid Argon2id parameters: {e}")))?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, argon_params);
@@ -200,11 +218,14 @@ pub fn unwrap_key(kek: &[u8; 32], wrapped_b64: &str) -> Result<Zeroizing<[u8; 32
         .try_into()
         .map_err(|_| SolariusError::Crypto("invalid wrapped key nonce".to_string()))?;
     let pt = open_with_aad(kek, &nonce, &raw[12..], b"")?;
-    let key: [u8; 32] = pt
-        .as_slice()
-        .try_into()
-        .map_err(|_| SolariusError::Crypto("unwrapped key has unexpected length".to_string()))?;
-    Ok(Zeroizing::new(key))
+    if pt.len() != 32 {
+        return Err(SolariusError::Crypto(
+            "unwrapped key has unexpected length".to_string(),
+        ));
+    }
+    let mut key = Zeroizing::new([0u8; 32]);
+    key.copy_from_slice(&pt);
+    Ok(key)
 }
 
 /// Generates a random 256-bit recovery key and its human-readable Crockford Base32 representation (`SOL-...`).
@@ -330,6 +351,60 @@ mod tests {
         let k3 = derive_argon2id_kek("wrong password", &salt, &params).unwrap();
         assert_eq!(*k1, *k2);
         assert_ne!(*k1, *k3);
+    }
+
+    #[test]
+    fn argon2id_kek_rejects_out_of_bounds_params_without_allocating() {
+        let salt = [0u8; 16];
+        let base = KdfParams {
+            alg: ARGON2_ALG.to_string(),
+            m_cost: 1024,
+            t_cost: 1,
+            p_cost: 1,
+            salt_b64: "AAAAAAAAAAAAAAAAAAAAAA==".to_string(),
+        };
+
+        for bad_m in [0, 512, 1023, 1_048_577, u32::MAX] {
+            let p = KdfParams {
+                m_cost: bad_m,
+                ..base.clone()
+            };
+            assert!(
+                matches!(
+                    derive_argon2id_kek("pw", &salt, &p),
+                    Err(SolariusError::VaultFormat(_))
+                ),
+                "expected VaultFormat error for m_cost={bad_m}"
+            );
+        }
+
+        for bad_t in [0, 65, u32::MAX] {
+            let p = KdfParams {
+                t_cost: bad_t,
+                ..base.clone()
+            };
+            assert!(
+                matches!(
+                    derive_argon2id_kek("pw", &salt, &p),
+                    Err(SolariusError::VaultFormat(_))
+                ),
+                "expected VaultFormat error for t_cost={bad_t}"
+            );
+        }
+
+        for bad_p in [0, 65, u32::MAX] {
+            let p = KdfParams {
+                p_cost: bad_p,
+                ..base.clone()
+            };
+            assert!(
+                matches!(
+                    derive_argon2id_kek("pw", &salt, &p),
+                    Err(SolariusError::VaultFormat(_))
+                ),
+                "expected VaultFormat error for p_cost={bad_p}"
+            );
+        }
     }
 
     #[test]

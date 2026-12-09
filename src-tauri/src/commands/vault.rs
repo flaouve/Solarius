@@ -3,6 +3,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use uuid::Uuid;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::SolariusError;
 use crate::state::AppState;
@@ -151,6 +152,7 @@ pub async fn vault_create(
     state: State<'_, AppState>,
     password: String,
 ) -> Result<(), SolariusError> {
+    let password = Zeroizing::new(password);
     state.vault().create(&password).await
 }
 
@@ -160,6 +162,7 @@ pub async fn vault_unlock(
     state: State<'_, AppState>,
     password: String,
 ) -> Result<(), SolariusError> {
+    let password = Zeroizing::new(password);
     state.vault().unlock_with_password(&password).await
 }
 
@@ -169,6 +172,7 @@ pub async fn vault_unlock_recovery(
     state: State<'_, AppState>,
     recovery_key: String,
 ) -> Result<(), SolariusError> {
+    let recovery_key = Zeroizing::new(recovery_key);
     state.vault().unlock_with_recovery(&recovery_key).await
 }
 
@@ -194,8 +198,10 @@ pub async fn vault_enroll_fido2(
 pub async fn vault_list_hosts(
     state: State<'_, AppState>,
 ) -> Result<Vec<HostSummary>, SolariusError> {
-    let hosts = state.vault().list_hosts().await?;
-    Ok(hosts.iter().map(HostSummary::from).collect())
+    let mut hosts = state.vault().list_hosts().await?;
+    let summaries = hosts.iter().map(HostSummary::from).collect();
+    hosts.zeroize();
+    Ok(summaries)
 }
 
 /// Inserts or updates a host entry and returns its masked [`HostSummary`].
@@ -204,8 +210,10 @@ pub async fn vault_upsert_host(
     state: State<'_, AppState>,
     host: HostEntry,
 ) -> Result<HostSummary, SolariusError> {
-    let saved = state.vault().upsert_host(host).await?;
-    Ok(HostSummary::from(&saved))
+    let mut saved = state.vault().upsert_host(host).await?;
+    let summary = HostSummary::from(&saved);
+    saved.zeroize();
+    Ok(summary)
 }
 
 /// Deletes a host entry by ID.
@@ -242,8 +250,10 @@ pub async fn vault_delete_group(state: State<'_, AppState>, id: Uuid) -> Result<
 pub async fn vault_list_keys(
     state: State<'_, AppState>,
 ) -> Result<Vec<SshKeySummary>, SolariusError> {
-    let keys = state.vault().list_keys().await?;
-    Ok(keys.iter().map(SshKeySummary::from).collect())
+    let mut keys = state.vault().list_keys().await?;
+    let summaries = keys.iter().map(SshKeySummary::from).collect();
+    keys.zeroize();
+    Ok(summaries)
 }
 
 /// Inserts or updates an SSH key entry and returns its safe [`SshKeySummary`].
@@ -252,8 +262,10 @@ pub async fn vault_upsert_key(
     state: State<'_, AppState>,
     key: SshKeyEntry,
 ) -> Result<SshKeySummary, SolariusError> {
-    let saved = state.vault().upsert_key(key).await?;
-    Ok(SshKeySummary::from(&saved))
+    let mut saved = state.vault().upsert_key(key).await?;
+    let summary = SshKeySummary::from(&saved);
+    saved.zeroize();
+    Ok(summary)
 }
 
 /// Deletes an SSH key entry by ID.
@@ -279,6 +291,7 @@ pub async fn vault_import(
     source_password: String,
     mode: ImportMode,
 ) -> Result<ImportReport, SolariusError> {
+    let source_password = Zeroizing::new(source_password);
     import_vault(
         state.vault(),
         Path::new(&source_path),

@@ -321,9 +321,12 @@ impl VaultManager {
     }
 
     /// Inserts or updates a host group and persists the vault.
-    pub async fn upsert_group(&self, group: HostGroup) -> Result<HostGroup, SolariusError> {
-        self.mutate_and_save(|p| upsert_by_id(&mut p.groups, group.clone(), |g| g.id))
-            .await
+    pub async fn upsert_group(&self, mut group: HostGroup) -> Result<HostGroup, SolariusError> {
+        let res = self
+            .mutate_and_save(|p| upsert_by_id(&mut p.groups, group.clone(), |g| g.id))
+            .await;
+        group.zeroize();
+        res
     }
 
     /// Deletes a host group by ID and persists the vault.
@@ -338,9 +341,12 @@ impl VaultManager {
     }
 
     /// Inserts or updates an SSH host entry and persists the vault.
-    pub async fn upsert_host(&self, host: HostEntry) -> Result<HostEntry, SolariusError> {
-        self.mutate_and_save(|p| upsert_by_id(&mut p.hosts, host.clone(), |h| h.id))
-            .await
+    pub async fn upsert_host(&self, mut host: HostEntry) -> Result<HostEntry, SolariusError> {
+        let res = self
+            .mutate_and_save(|p| upsert_by_id(&mut p.hosts, host.clone(), |h| h.id))
+            .await;
+        host.zeroize();
+        res
     }
 
     /// Deletes an SSH host entry by ID and persists the vault.
@@ -355,9 +361,12 @@ impl VaultManager {
     }
 
     /// Inserts or updates an SSH key entry and persists the vault.
-    pub async fn upsert_key(&self, key: SshKeyEntry) -> Result<SshKeyEntry, SolariusError> {
-        self.mutate_and_save(|p| upsert_by_id(&mut p.keys, key.clone(), |k| k.id))
-            .await
+    pub async fn upsert_key(&self, mut key: SshKeyEntry) -> Result<SshKeyEntry, SolariusError> {
+        let res = self
+            .mutate_and_save(|p| upsert_by_id(&mut p.keys, key.clone(), |k| k.id))
+            .await;
+        key.zeroize();
+        res
     }
 
     /// Deletes an SSH key entry by ID and persists the vault.
@@ -467,6 +476,7 @@ impl VaultManager {
         )?;
 
         state.header = next_header;
+        state.payload.zeroize();
         state.payload = std::mem::take(&mut *next_payload);
         Ok(out)
     }
@@ -552,13 +562,14 @@ pub(crate) fn decrypt_payload(
         .map_err(|e| SolariusError::VaultFormat(format!("invalid vault payload JSON: {e}")))
 }
 
-fn upsert_by_id<T: Clone>(
+fn upsert_by_id<T: Clone + Zeroize>(
     items: &mut Vec<T>,
     item: T,
     id_of: impl Fn(&T) -> Uuid,
 ) -> Result<T, SolariusError> {
     let target_id = id_of(&item);
     if let Some(existing) = items.iter_mut().find(|x| id_of(x) == target_id) {
+        existing.zeroize();
         *existing = item.clone();
     } else {
         items.push(item.clone());
@@ -566,15 +577,24 @@ fn upsert_by_id<T: Clone>(
     Ok(item)
 }
 
-fn delete_by_id<T>(
+fn delete_by_id<T: Zeroize>(
     items: &mut Vec<T>,
     id: Uuid,
     id_of: impl Fn(&T) -> Uuid,
     kind: &str,
 ) -> Result<(), SolariusError> {
-    let orig_len = items.len();
-    items.retain(|x| id_of(x) != id);
-    if items.len() == orig_len {
+    let mut idx = 0;
+    let mut found = false;
+    while idx < items.len() {
+        if id_of(&items[idx]) == id {
+            let mut removed = items.remove(idx);
+            removed.zeroize();
+            found = true;
+        } else {
+            idx += 1;
+        }
+    }
+    if !found {
         return Err(SolariusError::InvalidConfig(format!(
             "{kind} {id} not found"
         )));
