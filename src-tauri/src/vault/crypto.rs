@@ -246,7 +246,10 @@ pub fn generate_recovery_key() -> (Zeroizing<[u8; 32]>, Zeroizing<String>) {
 /// Parses a human-readable `SOL-...` Crockford Base32 recovery key back into 32 raw bytes.
 pub fn parse_recovery_key(formatted: &str) -> Result<Zeroizing<[u8; 32]>, SolariusError> {
     let trimmed = formatted.trim();
-    let without_prefix = if trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("SOL-") {
+    let without_prefix = if trimmed
+        .get(..4)
+        .is_some_and(|p| p.eq_ignore_ascii_case("SOL-"))
+    {
         &trimmed[4..]
     } else {
         trimmed
@@ -394,5 +397,13 @@ mod tests {
         assert_eq!(*parsed_alias, *raw);
 
         assert!(parse_recovery_key("SOL-INVALID").is_err());
+        assert!(matches!(
+            parse_recovery_key("SOL\u{2013}XXXX"),
+            Err(SolariusError::InvalidCredentials(_))
+        ));
+        assert!(matches!(
+            parse_recovery_key("abcé"),
+            Err(SolariusError::InvalidCredentials(_))
+        ));
     }
 }

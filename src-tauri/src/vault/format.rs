@@ -329,6 +329,24 @@ mod tests {
         assert!(matches!(err2, SolariusError::Io(_)));
         assert_eq!(std::fs::read(&path).unwrap(), original_bytes);
         std::fs::remove_dir(&tmp_path).unwrap();
+
+        // Stale/truncated .tmp from a prior simulated crash leaves original readable
+        // and is cleanly overwritten on the next atomic save.
+        std::fs::write(&tmp_path, b"PARTIAL_CRASH_GARBAGE").unwrap();
+        let (aad, parsed_hdr, ct) = read_vault_envelope(&path).unwrap();
+        let pt = open_with_aad(&mek, &parsed_hdr.nonce_bytes().unwrap(), &ct, &aad).unwrap();
+        let decoded: VaultPayload = serde_json::from_slice(&pt).unwrap();
+        assert_eq!(decoded, payload);
+
+        let mut next_header = header.clone();
+        next_header.refresh_nonce();
+        write_vault_file_atomic(&path, &next_header, &payload, &mek).unwrap();
+        assert!(!tmp_path.exists());
+        let (aad2, parsed_hdr2, ct2) = read_vault_envelope(&path).unwrap();
+        assert_eq!(parsed_hdr2, next_header);
+        let pt2 = open_with_aad(&mek, &parsed_hdr2.nonce_bytes().unwrap(), &ct2, &aad2).unwrap();
+        let decoded2: VaultPayload = serde_json::from_slice(&pt2).unwrap();
+        assert_eq!(decoded2, payload);
     }
 
     #[test]
