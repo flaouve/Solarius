@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { HostList } from '../hosts/HostList';
 import { KeychainView } from '../keychain/KeychainView';
 import { SettingsView } from '../settings/SettingsView';
+import { WorkspaceTabs } from '../terminal/WorkspaceTabs';
 import { type NavSection, Sidebar } from './Sidebar';
 
 /** Main authenticated application shell with persistent terminal workspace container. */
@@ -42,7 +43,9 @@ export function AppShell() {
           aria-label={t('sidebar.terminal')}
           className={activeSection === 'terminal' ? 'h-full w-full' : 'hidden'}
         >
-          <div data-testid="terminal-workspace-slot" className="h-full w-full" />
+          <div data-testid="terminal-workspace-slot" className="h-full w-full">
+            <WorkspaceTabs />
+          </div>
         </section>
       </main>
     </div>

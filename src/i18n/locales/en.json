@@ -132,6 +132,33 @@
     "subtitle": "Dual-pane SFTP file browser and transfer queue",
     "phase5Note": "SFTP file transfer will be available in Phase 5."
   },
+  "terminal": {
+    "emptyTitle": "No active terminal sessions",
+    "emptySubtitle": "Select a host from the Hosts view to open an SSH session.",
+    "splitHorizontal": "Split horizontally",
+    "splitVertical": "Split vertically",
+    "closeTab": "Close tab",
+    "closePane": "Close pane",
+    "status": {
+      "idle": "Idle",
+      "connecting": "Connecting...",
+      "connected": "Connected",
+      "disconnected": "Disconnected",
+      "error": "Connection Error"
+    }
+  },
+  "hostKey": {
+    "promptTitle": "Verify Unknown Host Key",
+    "promptDescription": "The authenticity of this host cannot be established. Review the fingerprint before trusting it.",
+    "hostLabel": "Host",
+    "keyTypeLabel": "Key Type",
+    "fingerprintLabel": "SHA-256 Fingerprint",
+    "trustAndConnect": "Trust & Connect",
+    "reject": "Reject",
+    "mismatchTitle": "Host Key Verification Failed",
+    "mismatchWarning": "WARNING: The remote host key has changed. This could indicate a man-in-the-middle (MITM) attack. Connection has been blocked.",
+    "detailsLabel": "Details"
+  },
   "settings": {
     "title": "Settings",
     "subtitle": "Customize appearance, terminal behavior, and vault security.",

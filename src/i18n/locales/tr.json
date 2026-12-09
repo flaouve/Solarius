@@ -132,6 +132,33 @@
     "subtitle": "Çift panelli SFTP dosya tarayıcısı ve aktarım kuyruğu",
     "phase5Note": "SFTP dosya aktarımı Faz 5'te kullanılabilir olacaktır."
   },
+  "terminal": {
+    "emptyTitle": "Etkin terminal oturumu yok",
+    "emptySubtitle": "Bir SSH oturumu açmak için Sunucular görünümünden bir sunucu seçin.",
+    "splitHorizontal": "Yatay böl",
+    "splitVertical": "Dikey böl",
+    "closeTab": "Sekmeyi kapat",
+    "closePane": "Bölmeyi kapat",
+    "status": {
+      "idle": "Boşta",
+      "connecting": "Bağlanıyor...",
+      "connected": "Bağlı",
+      "disconnected": "Bağlantı kesildi",
+      "error": "Bağlantı Hatası"
+    }
+  },
+  "hostKey": {
+    "promptTitle": "Bilinmeyen Sunucu Anahtarını Doğrula",
+    "promptDescription": "Bu sunucunun gerçekliği doğrulanamıyor. Güvenmeden önce parmak izini kontrol edin.",
+    "hostLabel": "Sunucu",
+    "keyTypeLabel": "Anahtar Türü",
+    "fingerprintLabel": "SHA-256 Parmak İzi",
+    "trustAndConnect": "Güven ve Bağlan",
+    "reject": "Reddet",
+    "mismatchTitle": "Sunucu Anahtarı Doğrulaması Başarısız",
+    "mismatchWarning": "UYARI: Uzak sunucu anahtarı değişmiş. Bu durum bir ortadaki adam (MITM) saldırısına işaret edebilir. Bağlantı engellendi.",
+    "detailsLabel": "Ayrıntılar"
+  },
   "settings": {
     "title": "Ayarlar",
     "subtitle": "Görünümü, terminal davranışını ve kasa güvenliğini özelleştirin.",
