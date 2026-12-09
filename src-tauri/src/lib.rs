@@ -2,6 +2,7 @@ use tauri::Manager;
 
 pub mod commands;
 pub mod error;
+pub mod security_key;
 pub mod state;
 pub mod vault;
 
