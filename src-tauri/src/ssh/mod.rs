@@ -1,6 +1,7 @@
 use serde::Serialize;
 use uuid::Uuid;
 
+pub mod auth;
 pub mod known_hosts;
 #[cfg(test)]
 pub mod test_server;
