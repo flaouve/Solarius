@@ -1,22 +1,40 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::error::SolariusError;
+use crate::security_key::SecurityKeyProvider;
+use crate::vault::manager::VaultManager;
 
 /// Shared application state managed by Tauri.
 #[derive(Debug, Clone)]
 pub struct AppState {
     vault_path: PathBuf,
+    vault: Arc<VaultManager>,
 }
 
 impl AppState {
-    /// Creates a new [`AppState`] configured with the given vault file path.
+    /// Creates a new [`AppState`] configured with the given vault file path and default security key provider.
     pub fn new(vault_path: PathBuf) -> Self {
-        Self { vault_path }
+        Self::with_security_key_provider(vault_path, default_security_key_provider())
+    }
+
+    /// Creates a new [`AppState`] with an explicit [`SecurityKeyProvider`] (useful for deterministic tests).
+    pub fn with_security_key_provider(
+        vault_path: PathBuf,
+        security_key: Arc<dyn SecurityKeyProvider>,
+    ) -> Self {
+        let vault = Arc::new(VaultManager::new(vault_path.clone(), security_key));
+        Self { vault_path, vault }
     }
 
     /// Returns the resolved vault file path.
     pub fn vault_path(&self) -> &Path {
         &self.vault_path
+    }
+
+    /// Returns the shared [`VaultManager`].
+    pub fn vault(&self) -> &Arc<VaultManager> {
+        &self.vault
     }
 
     /// Resolves the vault file path from an optional environment override or falls back
@@ -115,6 +133,73 @@ fn validate_nearest_existing_ancestor(candidate: &Path) -> Result<(), SolariusEr
         }
     }
     Ok(())
+}
+
+#[cfg(feature = "hardware-fido2")]
+fn default_security_key_provider() -> Arc<dyn SecurityKeyProvider> {
+    Arc::new(crate::security_key::fido2::HardwareFido2Provider::default())
+}
+
+#[cfg(not(feature = "hardware-fido2"))]
+fn default_security_key_provider() -> Arc<dyn SecurityKeyProvider> {
+    Arc::new(disabled_sk::DisabledSecurityKeyProvider)
+}
+
+#[cfg(not(feature = "hardware-fido2"))]
+mod disabled_sk {
+    use async_trait::async_trait;
+    use zeroize::Zeroizing;
+
+    use crate::error::SolariusError;
+    use crate::security_key::{
+        Fido2CredentialInfo, Fido2SshKeyData, Fido2SshSignature, SecurityKeyProvider, SkAlgorithm,
+    };
+
+    pub struct DisabledSecurityKeyProvider;
+
+    #[async_trait]
+    impl SecurityKeyProvider for DisabledSecurityKeyProvider {
+        async fn enroll_hmac_secret(
+            &self,
+            _label: &str,
+        ) -> Result<Fido2CredentialInfo, SolariusError> {
+            Err(SolariusError::SecurityKeyFailed(
+                "hardware FIDO2 support is not enabled in this build".to_string(),
+            ))
+        }
+
+        async fn evaluate_hmac_secret(
+            &self,
+            _credential_id: &[u8],
+            _salt: &[u8; 32],
+        ) -> Result<Zeroizing<[u8; 32]>, SolariusError> {
+            Err(SolariusError::SecurityKeyFailed(
+                "hardware FIDO2 support is not enabled in this build".to_string(),
+            ))
+        }
+
+        async fn generate_ssh_key(
+            &self,
+            _algorithm: SkAlgorithm,
+            _rp_id: &str,
+        ) -> Result<Fido2SshKeyData, SolariusError> {
+            Err(SolariusError::SecurityKeyFailed(
+                "hardware FIDO2 support is not enabled in this build".to_string(),
+            ))
+        }
+
+        async fn sign_ssh_challenge(
+            &self,
+            _key_handle: &[u8],
+            _rp_id: &str,
+            _flags: u8,
+            _challenge: &[u8],
+        ) -> Result<Fido2SshSignature, SolariusError> {
+            Err(SolariusError::SecurityKeyFailed(
+                "hardware FIDO2 support is not enabled in this build".to_string(),
+            ))
+        }
+    }
 }
 
 #[cfg(test)]

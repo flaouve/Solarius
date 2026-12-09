@@ -66,6 +66,14 @@ pub struct VaultManager {
     state: RwLock<Option<UnlockedVaultState>>,
 }
 
+impl std::fmt::Debug for VaultManager {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VaultManager")
+            .field("vault_path", &self.vault_path)
+            .finish_non_exhaustive()
+    }
+}
+
 impl VaultManager {
     /// Creates a new [`VaultManager`] targeting `vault_path` with the given `security_key` provider.
     pub fn new(vault_path: PathBuf, security_key: Arc<dyn SecurityKeyProvider>) -> Self {
@@ -416,6 +424,22 @@ impl VaultManager {
         .await
     }
 
+    pub(crate) async fn ensure_unlocked(&self) -> Result<(), SolariusError> {
+        let guard = self.state.read().await;
+        if guard.is_none() {
+            return Err(SolariusError::VaultLocked);
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn export_to_path(&self, dest_path: &Path) -> Result<(), SolariusError> {
+        let guard = self.state.read().await;
+        let state = guard.as_ref().ok_or(SolariusError::VaultLocked)?;
+        let mut export_header = state.header.clone();
+        export_header.refresh_nonce();
+        write_vault_file_atomic(dest_path, &export_header, &state.payload, &state.mek)
+    }
+
     async fn read_payload<T>(
         &self,
         f: impl FnOnce(&VaultPayload) -> T,
@@ -425,7 +449,7 @@ impl VaultManager {
         Ok(f(&state.payload))
     }
 
-    async fn mutate_and_save<T>(
+    pub(crate) async fn mutate_and_save<T>(
         &self,
         f: impl FnOnce(&mut VaultPayload) -> Result<T, SolariusError>,
     ) -> Result<T, SolariusError> {
@@ -447,7 +471,7 @@ impl VaultManager {
         Ok(out)
     }
 
-    async fn unwrap_mek_with_fido2(
+    pub(crate) async fn unwrap_mek_with_fido2(
         &self,
         header: &VaultHeader,
         argon2_kek: &[u8; 32],
@@ -516,7 +540,7 @@ fn save_staged(
     write_vault_file_atomic(path, header, payload, mek)
 }
 
-fn decrypt_payload(
+pub(crate) fn decrypt_payload(
     mek: &[u8; 32],
     header: &VaultHeader,
     ciphertext: &[u8],
