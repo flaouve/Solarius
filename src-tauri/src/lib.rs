@@ -3,6 +3,7 @@ use tauri::Manager;
 pub mod commands;
 pub mod error;
 pub mod security_key;
+pub mod sftp;
 pub mod ssh;
 pub mod state;
 pub mod vault;
