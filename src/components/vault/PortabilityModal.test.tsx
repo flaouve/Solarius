@@ -117,6 +117,8 @@ function resetVaultStore(overrides: Partial<VaultState> = {}): void {
 describe('PortabilityModal & SettingsView Portability', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    mockDialogOpen.mockReset();
+    mockDialogSave.mockReset();
     await i18n.changeLanguage('en');
     useSettingsStore.setState({
       theme: 'dark',
@@ -490,5 +492,104 @@ describe('PortabilityModal & SettingsView Portability', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Kasayı içe aktar' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/bozuk veya geçersiz/i);
+  });
+
+  it('displays inline alert without leaking to AppShell banner when ipc.vaultExport rejects with SolariusError', async () => {
+    const vaultExport = vi.fn().mockRejectedValue({
+      kind: 'io',
+      message: 'Read-only destination filesystem',
+    } satisfies SolariusError);
+    mockDialogSave.mockResolvedValue('/tmp/readonly.solarius');
+    setIpcClient(createMockIpc({ vaultExport }));
+
+    render(<AppShell />);
+
+    fireEvent.click(screen.getByRole('button', { name: /settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: /export \.solarius/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /choose destination & export/i }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent('Read-only destination filesystem');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(useVaultStore.getState().error).toBeNull();
+  });
+
+  it('guards against duplicate file picker dialogs and discards picker result after tab switch', async () => {
+    let resolveSave!: (path: string | null) => void;
+    let resolveOpen!: (path: string | null) => void;
+    mockDialogSave.mockImplementationOnce(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    mockDialogOpen.mockImplementationOnce(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveOpen = resolve;
+        }),
+    );
+
+    const vaultExport = vi.fn().mockResolvedValue(undefined);
+    setIpcClient(createMockIpc({ vaultExport }));
+
+    render(<PortabilityModal initialMode="export" onClose={vi.fn()} />);
+
+    const exportBtn = screen.getByRole('button', { name: /choose destination & export/i });
+    fireEvent.click(exportBtn);
+    fireEvent.click(exportBtn);
+    expect(mockDialogSave).toHaveBeenCalledTimes(1);
+
+    // Switch to Import tab while save() is still pending -> resolving save() must NOT call vaultExport
+    fireEvent.click(screen.getByRole('tab', { name: /import/i }));
+    await act(async () => {
+      resolveSave('/tmp/stale-export.solarius');
+    });
+    expect(vaultExport).not.toHaveBeenCalled();
+
+    // Now trigger open() in Import tab, guard rapid second click, switch back to Export -> stale open() ignored
+    const chooseBtn = screen.getByRole('button', { name: /choose \.solarius file/i });
+    fireEvent.click(chooseBtn);
+    fireEvent.click(chooseBtn);
+    expect(mockDialogOpen).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('tab', { name: /^export$/i }));
+    await act(async () => {
+      resolveOpen('/tmp/stale-import.solarius');
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /import/i }));
+    expect(screen.queryByText('/tmp/stale-import.solarius')).not.toBeInTheDocument();
+  });
+
+  it('preserves ImportReport even when post-import vault reload rejects', async () => {
+    const report: ImportReport = {
+      added_hosts: 3,
+      renamed_hosts: 1,
+      added_keys: 2,
+      added_groups: 0,
+    };
+    const vaultImport = vi.fn().mockResolvedValue(report);
+    const loadVaultData = vi.fn().mockRejectedValue(new Error('Post-import reload failed'));
+    const refreshStatus = vi.fn().mockResolvedValue(makeStatus());
+
+    resetVaultStore({ loadVaultData, refreshStatus });
+    mockDialogOpen.mockResolvedValue('/tmp/good-import.solarius');
+    setIpcClient(createMockIpc({ vaultImport }));
+
+    render(<PortabilityModal initialMode="import" onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /choose \.solarius file/i }));
+    await screen.findByText('/tmp/good-import.solarius');
+    fireEvent.change(screen.getByLabelText(/source vault password/i), {
+      target: { value: 'valid-pass' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /import vault/i }));
+
+    const summary = await screen.findByTestId('import-report');
+    expect(within(summary).getByText('3')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Post-import reload failed');
   });
 });

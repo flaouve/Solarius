@@ -74,6 +74,8 @@ export function SftpBrowser() {
 
   const mountedRef = useRef(true);
   const activeSftpIdRef = useRef<string | null>(null);
+  const connectingRef = useRef(false);
+  const pendingPromptIdRef = useRef<string | null>(null);
   const currentPathRef = useRef(currentPath);
   const connectEpochRef = useRef(0);
   const navEpochRef = useRef(0);
@@ -94,9 +96,19 @@ export function SftpBrowser() {
     [hosts, effectiveHostId],
   );
 
+  const rejectPendingPrompt = useCallback(() => {
+    const pendingId = pendingPromptIdRef.current;
+    if (pendingId) {
+      pendingPromptIdRef.current = null;
+      void ipc.sshAcceptHostKey(pendingId, false).catch(() => {});
+    }
+  }, []);
+
   const closeActiveSession = useCallback(async () => {
     connectEpochRef.current += 1;
     navEpochRef.current += 1;
+    connectingRef.current = false;
+    rejectPendingPrompt();
     const existingId = activeSftpIdRef.current;
     activeSftpIdRef.current = null;
     if (mountedRef.current) {
@@ -105,6 +117,7 @@ export function SftpBrowser() {
       setLoadingDir(false);
       setEntries([]);
       setCurrentPath('/');
+      setHostKeyModal(null);
     }
     if (existingId) {
       try {
@@ -113,20 +126,23 @@ export function SftpBrowser() {
         // Ignore close errors when session is already terminated.
       }
     }
-  }, []);
+  }, [rejectPendingPrompt]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       connectEpochRef.current += 1;
+      navEpochRef.current += 1;
+      connectingRef.current = false;
+      rejectPendingPrompt();
       const existingId = activeSftpIdRef.current;
       activeSftpIdRef.current = null;
       if (existingId) {
         void ipc.sftpClose(existingId).catch(() => {});
       }
     };
-  }, []);
+  }, [rejectPendingPrompt]);
 
   const handleSftpError = useCallback(
     (err: unknown, context: 'connect' | 'operation' = 'operation') => {
@@ -196,7 +212,7 @@ export function SftpBrowser() {
   );
 
   async function handleConnect() {
-    if (!effectiveHostId || connecting) {
+    if (!effectiveHostId || connectingRef.current) {
       return;
     }
 
@@ -204,14 +220,20 @@ export function SftpBrowser() {
 
     const epoch = connectEpochRef.current + 1;
     connectEpochRef.current = epoch;
+    connectingRef.current = true;
     setConnecting(true);
     setToastError(null);
 
     try {
       const openedId = await ipc.sftpOpen(effectiveHostId, (prompt) => {
         if (!mountedRef.current || connectEpochRef.current !== epoch) {
+          void ipc.sshAcceptHostKey(prompt.request_id, false).catch(() => {});
           return;
         }
+        if (pendingPromptIdRef.current && pendingPromptIdRef.current !== prompt.request_id) {
+          void ipc.sshAcceptHostKey(pendingPromptIdRef.current, false).catch(() => {});
+        }
+        pendingPromptIdRef.current = prompt.request_id;
         setHostKeyModal({ mode: 'prompt', prompt });
       });
 
@@ -220,6 +242,8 @@ export function SftpBrowser() {
         return;
       }
 
+      connectingRef.current = false;
+      pendingPromptIdRef.current = null;
       activeSftpIdRef.current = openedId;
       setSftpId(openedId);
       setConnecting(false);
@@ -229,6 +253,8 @@ export function SftpBrowser() {
       if (!mountedRef.current || connectEpochRef.current !== epoch) {
         return;
       }
+      connectingRef.current = false;
+      pendingPromptIdRef.current = null;
       setConnecting(false);
       setHostKeyModal((prev) => (prev?.mode === 'prompt' ? null : prev));
       const message = formatIpcError(err);
@@ -251,27 +277,26 @@ export function SftpBrowser() {
   function handleHostChange(nextHostId: string) {
     setSelectedHostId(nextHostId);
     setToastError(null);
-    if (activeSftpIdRef.current || connecting) {
+    if (
+      activeSftpIdRef.current ||
+      connectingRef.current ||
+      pendingPromptIdRef.current ||
+      hostKeyModal
+    ) {
       void closeActiveSession();
     }
   }
 
-  function handleAcceptHostKey() {
+  function resolveHostKeyPrompt(accept: boolean) {
     if (hostKeyModal?.mode !== 'prompt') {
       return;
     }
     const requestId = hostKeyModal.prompt.request_id;
-    setHostKeyModal(null);
-    void ipc.sshAcceptHostKey(requestId, true).catch(() => {});
-  }
-
-  function handleRejectHostKey() {
-    if (hostKeyModal?.mode !== 'prompt') {
-      return;
+    if (pendingPromptIdRef.current === requestId) {
+      pendingPromptIdRef.current = null;
     }
-    const requestId = hostKeyModal.prompt.request_id;
     setHostKeyModal(null);
-    void ipc.sshAcceptHostKey(requestId, false).catch(() => {});
+    void ipc.sshAcceptHostKey(requestId, accept).catch(() => {});
   }
 
   function updateTransferProgress(transferId: string, progress: TransferProgress) {
@@ -571,7 +596,9 @@ export function SftpBrowser() {
           cmp = a.size - b.size;
           break;
         case 'permissions':
-          cmp = (a.permissions ?? -1) - (b.permissions ?? -1);
+          cmp =
+            (a.permissions !== null ? a.permissions & 0o7777 : -1) -
+            (b.permissions !== null ? b.permissions & 0o7777 : -1);
           break;
         case 'modified_unix':
           cmp = (a.modified_unix ?? -1) - (b.modified_unix ?? -1);
@@ -1011,9 +1038,15 @@ export function SftpBrowser() {
       {hostKeyModal && (
         <HostKeyModal
           state={hostKeyModal}
-          onAccept={handleAcceptHostKey}
-          onReject={handleRejectHostKey}
-          onClose={() => setHostKeyModal(null)}
+          onAccept={() => resolveHostKeyPrompt(true)}
+          onReject={() => resolveHostKeyPrompt(false)}
+          onClose={() => {
+            if (hostKeyModal.mode === 'prompt') {
+              resolveHostKeyPrompt(false);
+            } else {
+              setHostKeyModal(null);
+            }
+          }}
         />
       )}
     </div>

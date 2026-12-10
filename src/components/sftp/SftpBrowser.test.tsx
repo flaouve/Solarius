@@ -11,7 +11,10 @@ import {
   type SolariusIpc,
   type TransferProgress,
 } from '../../lib/ipc';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { useVaultStore } from '../../stores/vaultStore';
+import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { AppShell } from '../layout/AppShell';
 import { SftpBrowser } from './SftpBrowser';
 import {
   buildBreadcrumbs,
@@ -127,6 +130,14 @@ describe('SftpBrowser', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     await i18n.changeLanguage('en');
+    useSettingsStore.setState({
+      theme: 'dark',
+      language: 'en',
+      fontFamily: "'JetBrains Mono', monospace",
+      fontSize: 14,
+      autoLockMinutes: 15,
+    });
+    useWorkspaceStore.setState({ tabs: [], activeTabId: null });
     useVaultStore.setState({
       status: { exists: true, unlocked: true, fido2_enabled: false, fido2_keys: [] },
       hosts: [makeHost()],
@@ -869,5 +880,244 @@ describe('SftpBrowser', () => {
     await act(async () => {
       pendingUploads[2].resolve(pendingUploads[2].transferId);
     });
+  });
+
+  it('preserves mounted SftpBrowser session and active transfers across AppShell sidebar tab switches, and closes on AppShell unmount', async () => {
+    const sftpOpen = vi.fn().mockResolvedValue('sftp-persist');
+    const sftpListDir = vi.fn().mockResolvedValue(ROOT_ENTRIES);
+    const sftpClose = vi.fn().mockResolvedValue(undefined);
+    let resolveUpload!: (id: string) => void;
+    const sftpUpload = vi.fn(
+      (
+        _sftpId: string,
+        _localPath: string,
+        _remotePath: string,
+        onProgress: (p: TransferProgress) => void,
+        transferId?: string,
+      ) =>
+        new Promise<string>((resolve) => {
+          resolveUpload = resolve;
+          onProgress({
+            transfer_id: transferId ?? 'tr-persist',
+            direction: 'upload',
+            bytes_transferred: 32768,
+            total_bytes: 65536,
+            done: false,
+          });
+        }),
+    );
+    mockDialogOpen.mockResolvedValue('/tmp/keep-alive.bin');
+
+    setIpcClient(createMockIpc({ sftpOpen, sftpListDir, sftpUpload, sftpClose }));
+
+    const { unmount } = render(<AppShell />);
+    const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
+
+    // Navigate to SFTP
+    fireEvent.click(within(sidebar).getByRole('button', { name: /^sftp$/i }));
+    const sftpRegion = screen.getByRole('region', { name: /^sftp$/i });
+    expect(sftpRegion).not.toHaveClass('hidden');
+
+    fireEvent.click(within(sftpRegion).getByRole('button', { name: /^connect$/i }));
+    await within(sftpRegion).findByText('notlarım şğıöüç.txt');
+
+    // Start an in-flight upload
+    fireEvent.click(within(sftpRegion).getByRole('button', { name: /upload/i }));
+    await within(sftpRegion).findByText('keep-alive.bin');
+
+    // Switch sidebar tab to Hosts -> SFTP stays mounted (hidden), sftpClose NOT called
+    fireEvent.click(within(sidebar).getByRole('button', { name: /^hosts$/i }));
+    expect(sftpRegion).toHaveClass('hidden');
+    expect(sftpClose).not.toHaveBeenCalled();
+
+    // Switch back to SFTP -> same session, directory entries, and in-flight transfer remain intact
+    fireEvent.click(within(sidebar).getByRole('button', { name: /^sftp$/i }));
+    expect(sftpRegion).not.toHaveClass('hidden');
+    expect(sftpOpen).toHaveBeenCalledTimes(1);
+    expect(sftpClose).not.toHaveBeenCalled();
+    expect(within(sftpRegion).getByText('notlarım şğıöüç.txt')).toBeInTheDocument();
+    expect(within(sftpRegion).getByText('keep-alive.bin')).toBeInTheDocument();
+    expect(within(sftpRegion).getByRole('button', { name: /disconnect/i })).toBeInTheDocument();
+
+    await act(async () => {
+      resolveUpload('tr-persist');
+    });
+
+    // Unmounting AppShell (vault lock) closes the active SFTP session
+    unmount();
+    expect(sftpClose).toHaveBeenCalledWith('sftp-persist');
+  });
+
+  it('rejects pending TOFU prompt, clears HostKeyModal, and rejects stale callbacks on host switch and unmount', async () => {
+    useVaultStore.setState({
+      hosts: [
+        makeHost({ id: 'host-1', label: 'prod-web' }),
+        makeHost({ id: 'host-2', label: 'staging-api', hostname: '10.0.2.20' }),
+      ],
+    });
+
+    let capturedOnPrompt1: ((p: HostKeyPromptData) => void) | undefined;
+    let resolveOpen1!: (id: string) => void;
+    let capturedOnPrompt2: ((p: HostKeyPromptData) => void) | undefined;
+
+    const sftpOpen = vi
+      .fn()
+      .mockImplementationOnce((_hostId: string, onPrompt?: (p: HostKeyPromptData) => void) => {
+        capturedOnPrompt1 = onPrompt;
+        return new Promise<string>((resolve) => {
+          resolveOpen1 = resolve;
+        });
+      })
+      .mockImplementationOnce((_hostId: string, onPrompt?: (p: HostKeyPromptData) => void) => {
+        capturedOnPrompt2 = onPrompt;
+        return new Promise<string>(() => {});
+      });
+
+    const sshAcceptHostKey = vi.fn().mockResolvedValue(undefined);
+    const sftpClose = vi.fn().mockResolvedValue(undefined);
+    setIpcClient(createMockIpc({ sftpOpen, sshAcceptHostKey, sftpClose }));
+
+    const { unmount } = render(<SftpBrowser />);
+
+    // 1. Connect host-1 and trigger TOFU prompt
+    fireEvent.click(screen.getByRole('button', { name: /^connect$/i }));
+    await waitFor(() => {
+      expect(sftpOpen).toHaveBeenCalledTimes(1);
+    });
+    act(() => {
+      capturedOnPrompt1?.({
+        request_id: 'req-switch-1',
+        host: '10.0.1.10',
+        port: 22,
+        key_type: 'ssh-ed25519',
+        fingerprint_sha256: 'SHA256:host1-fp',
+      });
+    });
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+
+    // Switch host while TOFU modal is open -> rejects pending prompt and clears HostKeyModal
+    fireEvent.change(screen.getByRole('combobox', { name: /host/i }), {
+      target: { value: 'host-2' },
+    });
+    await waitFor(() => {
+      expect(sshAcceptHostKey).toHaveBeenCalledWith('req-switch-1', false);
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Stale late callback for host-1 must immediately reject without reopening modal
+    act(() => {
+      capturedOnPrompt1?.({
+        request_id: 'req-stale-switch',
+        host: '10.0.1.10',
+        port: 22,
+        key_type: 'ssh-ed25519',
+        fingerprint_sha256: 'SHA256:stale-fp',
+      });
+    });
+    expect(sshAcceptHostKey).toHaveBeenCalledWith('req-stale-switch', false);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // If stale sftpOpen eventually resolves, it closes immediately
+    await act(async () => {
+      resolveOpen1('sftp-stale-1');
+    });
+    expect(sftpClose).toHaveBeenCalledWith('sftp-stale-1');
+
+    // 2. Connect host-2, open TOFU prompt, then unmount -> rejects prompt and rejects stale callback
+    fireEvent.click(screen.getByRole('button', { name: /^connect$/i }));
+    await waitFor(() => {
+      expect(sftpOpen).toHaveBeenCalledTimes(2);
+    });
+    act(() => {
+      capturedOnPrompt2?.({
+        request_id: 'req-unmount-2',
+        host: '10.0.2.20',
+        port: 22,
+        key_type: 'ssh-ed25519',
+        fingerprint_sha256: 'SHA256:host2-fp',
+      });
+    });
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+
+    unmount();
+    expect(sshAcceptHostKey).toHaveBeenCalledWith('req-unmount-2', false);
+
+    act(() => {
+      capturedOnPrompt2?.({
+        request_id: 'req-stale-unmount',
+        host: '10.0.2.20',
+        port: 22,
+        key_type: 'ssh-ed25519',
+        fingerprint_sha256: 'SHA256:stale-unmount-fp',
+      });
+    });
+    expect(sshAcceptHostKey).toHaveBeenCalledWith('req-stale-unmount', false);
+  });
+
+  it('sorts permissions column by masked mode bits (permissions & 0o7777) rather than raw S_IFMT bits', async () => {
+    const entries: RemoteFileEntry[] = [
+      {
+        name: 'dir-0755',
+        path: '/dir-0755',
+        is_dir: true,
+        is_symlink: false,
+        size: 0,
+        permissions: 0o040755,
+        modified_unix: 1700000000,
+      },
+      {
+        name: 'file-0600',
+        path: '/file-0600',
+        is_dir: false,
+        is_symlink: false,
+        size: 100,
+        permissions: 0o100600,
+        modified_unix: 1700000000,
+      },
+      {
+        name: 'link-0777',
+        path: '/link-0777',
+        is_dir: false,
+        is_symlink: true,
+        size: 12,
+        permissions: 0o120777,
+        modified_unix: 1700000000,
+      },
+    ];
+
+    setIpcClient(
+      createMockIpc({
+        sftpListDir: vi.fn().mockResolvedValue(entries),
+      }),
+    );
+
+    render(<SftpBrowser />);
+    fireEvent.click(screen.getByRole('button', { name: /^connect$/i }));
+    await screen.findByText('file-0600');
+
+    // Disable dirsFirst so entries compare purely by permissions
+    const dirsFirstCheckbox = screen.getByRole('checkbox', { name: /directories first/i });
+    fireEvent.click(dirsFirstCheckbox);
+    expect(dirsFirstCheckbox).not.toBeChecked();
+
+    // Sort ascending by Permissions: 0600 < 0755 < 0777
+    const permBtn = screen.getByRole('button', { name: /^permissions$/i });
+    fireEvent.click(permBtn);
+    expect(permBtn.closest('th')).toHaveAttribute('aria-sort', 'ascending');
+
+    const getRowNames = () => {
+      const tbody = screen.getByRole('table').querySelector('tbody')!;
+      return Array.from(tbody.querySelectorAll('tr')).map(
+        (row) => row.querySelector('td')!.textContent?.replace(/Symlink$/i, '').trim(),
+      );
+    };
+
+    expect(getRowNames()).toEqual(['file-0600', 'dir-0755', 'link-0777']);
+
+    // Sort descending by Permissions: 0777 > 0755 > 0600
+    fireEvent.click(permBtn);
+    expect(permBtn.closest('th')).toHaveAttribute('aria-sort', 'descending');
+    expect(getRowNames()).toEqual(['link-0777', 'dir-0755', 'file-0600']);
   });
 });

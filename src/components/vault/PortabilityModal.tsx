@@ -35,6 +35,7 @@ export function PortabilityModal({
   const passwordId = useId();
 
   const [mode, setMode] = useState<PortabilityModalMode>(initialMode);
+  const [picking, setPicking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -46,6 +47,10 @@ export function PortabilityModal({
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
 
   const mountedRef = useRef(true);
+  const pickingRef = useRef(false);
+  const submittingRef = useRef(false);
+  const modeRef = useRef<PortabilityModalMode>(initialMode);
+  const pickGenRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -56,19 +61,21 @@ export function PortabilityModal({
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !submitting) {
+      if (event.key === 'Escape' && !submitting && !picking) {
         event.preventDefault();
         onClose();
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, submitting]);
+  }, [onClose, picking, submitting]);
 
   function handleModeSwitch(nextMode: PortabilityModalMode) {
-    if (submitting || nextMode === mode) {
+    if (submitting || submittingRef.current || nextMode === mode) {
       return;
     }
+    modeRef.current = nextMode;
+    pickGenRef.current += 1;
     setMode(nextMode);
     setErrorMessage(null);
     setExportSuccessPath(null);
@@ -76,41 +83,71 @@ export function PortabilityModal({
     setSourcePassword('');
   }
 
+  async function runGuardedPicker<T>(
+    expectedMode: PortabilityModalMode,
+    invokePicker: () => Promise<T>,
+  ): Promise<{ ok: true; value: T } | { ok: false }> {
+    const pickGen = pickGenRef.current;
+    pickingRef.current = true;
+    setPicking(true);
+    try {
+      const value = await invokePicker();
+      if (
+        !mountedRef.current ||
+        modeRef.current !== expectedMode ||
+        pickGenRef.current !== pickGen
+      ) {
+        return { ok: false };
+      }
+      return { ok: true, value };
+    } catch (err) {
+      if (
+        mountedRef.current &&
+        modeRef.current === expectedMode &&
+        pickGenRef.current === pickGen
+      ) {
+        setErrorMessage(formatIpcError(err));
+      }
+      return { ok: false };
+    } finally {
+      pickingRef.current = false;
+      if (mountedRef.current) {
+        setPicking(false);
+      }
+    }
+  }
+
   async function handleExport() {
-    if (submitting) {
+    if (submitting || submittingRef.current || pickingRef.current) {
       return;
     }
     setErrorMessage(null);
     setExportSuccessPath(null);
 
-    let destPath: string | null;
-    try {
-      destPath = await save({
+    const picked = await runGuardedPicker('export', () =>
+      save({
         defaultPath: 'solarius-backup.solarius',
         filters: SOLARIUS_FILTERS,
-      });
-    } catch (err) {
-      if (mountedRef.current) {
-        setErrorMessage(formatIpcError(err));
-      }
+      }),
+    );
+    if (!picked.ok || !picked.value) {
       return;
     }
 
-    if (!destPath || !mountedRef.current) {
-      return;
-    }
-
+    const destPath = picked.value;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       await ipc.vaultExport(destPath);
-      if (mountedRef.current) {
+      if (mountedRef.current && modeRef.current === 'export') {
         setExportSuccessPath(destPath);
       }
     } catch (err) {
-      if (mountedRef.current) {
+      if (mountedRef.current && modeRef.current === 'export') {
         setErrorMessage(resolveVaultErrorMessage(err, t, 'password'));
       }
     } finally {
+      submittingRef.current = false;
       if (mountedRef.current) {
         setSubmitting(false);
       }
@@ -118,27 +155,24 @@ export function PortabilityModal({
   }
 
   async function handleChooseImportFile() {
-    if (submitting) {
+    if (submitting || submittingRef.current || pickingRef.current) {
       return;
     }
     setErrorMessage(null);
     setImportReport(null);
 
-    let selected: string | string[] | null;
-    try {
-      selected = await open({
+    const picked = await runGuardedPicker('import', () =>
+      open({
         multiple: false,
         filters: SOLARIUS_FILTERS,
-      });
-    } catch (err) {
-      if (mountedRef.current) {
-        setErrorMessage(formatIpcError(err));
-      }
+      }),
+    );
+    if (!picked.ok) {
       return;
     }
 
-    const resolved = Array.isArray(selected) ? selected[0] : selected;
-    if (!resolved || !mountedRef.current) {
+    const resolved = Array.isArray(picked.value) ? picked.value[0] : picked.value;
+    if (!resolved) {
       return;
     }
     setSourcePath(resolved);
@@ -146,7 +180,7 @@ export function PortabilityModal({
 
   async function handleImportSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) {
+    if (submitting || submittingRef.current || pickingRef.current) {
       return;
     }
 
@@ -162,6 +196,7 @@ export function PortabilityModal({
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       // Call ipc.vaultImport directly so failures remain scoped to this modal
@@ -171,22 +206,27 @@ export function PortabilityModal({
         return;
       }
       setSourcePassword('');
-      if (onImported) {
-        await onImported();
-      } else {
-        await Promise.all([
-          useVaultStore.getState().loadVaultData(),
-          useVaultStore.getState().refreshStatus(),
-        ]);
-      }
-      if (mountedRef.current) {
-        setImportReport(report);
+      setImportReport(report);
+      try {
+        if (onImported) {
+          await onImported();
+        } else {
+          await Promise.all([
+            useVaultStore.getState().loadVaultData(),
+            useVaultStore.getState().refreshStatus(),
+          ]);
+        }
+      } catch (reloadErr) {
+        if (mountedRef.current) {
+          setErrorMessage(resolveVaultErrorMessage(reloadErr, t, 'password'));
+        }
       }
     } catch (err) {
       if (mountedRef.current) {
         setErrorMessage(resolveVaultErrorMessage(err, t, 'password'));
       }
     } finally {
+      submittingRef.current = false;
       if (mountedRef.current) {
         setSubmitting(false);
       }
@@ -211,7 +251,7 @@ export function PortabilityModal({
           <button
             type="button"
             onClick={onClose}
-            disabled={submitting}
+            disabled={submitting || picking}
             aria-label={t('common.close')}
             className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
           >
@@ -293,7 +333,7 @@ export function PortabilityModal({
               <button
                 type="button"
                 onClick={onClose}
-                disabled={submitting}
+                disabled={submitting || picking}
                 className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
               >
                 {t('common.close')}
@@ -301,7 +341,7 @@ export function PortabilityModal({
               <button
                 type="button"
                 onClick={() => void handleExport()}
-                disabled={submitting}
+                disabled={submitting || picking}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer disabled:opacity-50"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -335,7 +375,7 @@ export function PortabilityModal({
                 <button
                   type="button"
                   onClick={() => void handleChooseImportFile()}
-                  disabled={submitting}
+                  disabled={submitting || picking}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
                 >
                   <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -451,14 +491,14 @@ export function PortabilityModal({
               <button
                 type="button"
                 onClick={onClose}
-                disabled={submitting}
+                disabled={submitting || picking}
                 className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
               >
                 {t('common.close')}
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || picking}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer disabled:opacity-50"
               >
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />

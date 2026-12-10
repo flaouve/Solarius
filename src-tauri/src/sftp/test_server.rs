@@ -40,6 +40,10 @@ pub struct TestSftpServerConfig {
     pub denied_paths: Vec<String>,
     /// Optional delay added before replying to each SFTP `read` request.
     pub read_chunk_delay: Option<Duration>,
+    /// Optional delay added when closing an open SFTP file handle.
+    pub close_delay: Option<Duration>,
+    /// Optional notifier signaled when the server begins handling a file `close`.
+    pub on_file_close_started: Option<Arc<tokio::sync::Notify>>,
 }
 
 impl Default for TestSftpServerConfig {
@@ -53,6 +57,8 @@ impl Default for TestSftpServerConfig {
             allow_none_auth: false,
             denied_paths: Vec::new(),
             read_chunk_delay: None,
+            close_delay: None,
+            on_file_close_started: None,
         }
     }
 }
@@ -159,6 +165,8 @@ impl TestSftpServer {
                             canonical_root: canonical_root.clone(),
                             denied_paths: denied_paths.clone(),
                             read_chunk_delay: config.read_chunk_delay,
+                            close_delay: config.close_delay,
+                            on_file_close_started: config.on_file_close_started.clone(),
                             channels: Arc::new(Mutex::new(HashMap::new())),
                         };
                         let conn_cancel = loop_cancel.clone();
@@ -263,6 +271,8 @@ struct TestSshHandler {
     canonical_root: PathBuf,
     denied_paths: Vec<String>,
     read_chunk_delay: Option<Duration>,
+    close_delay: Option<Duration>,
+    on_file_close_started: Option<Arc<tokio::sync::Notify>>,
     channels: Arc<Mutex<HashMap<ChannelId, Channel<Msg>>>>,
 }
 
@@ -336,6 +346,8 @@ impl Handler for TestSshHandler {
                     self.canonical_root.clone(),
                     self.denied_paths.clone(),
                     self.read_chunk_delay,
+                    self.close_delay,
+                    self.on_file_close_started.clone(),
                 );
                 russh_sftp::server::run(channel.into_stream(), sftp).await;
             } else {
@@ -357,6 +369,8 @@ struct JailSftpHandler {
     canonical_root: PathBuf,
     denied_paths: Vec<String>,
     read_chunk_delay: Option<Duration>,
+    close_delay: Option<Duration>,
+    on_file_close_started: Option<Arc<tokio::sync::Notify>>,
     next_handle: AtomicU64,
     open_dirs: HashMap<Vec<u8>, Vec<File>>,
     open_files: HashMap<Vec<u8>, OpenFileHandle>,
@@ -367,11 +381,15 @@ impl JailSftpHandler {
         canonical_root: PathBuf,
         denied_paths: Vec<String>,
         read_chunk_delay: Option<Duration>,
+        close_delay: Option<Duration>,
+        on_file_close_started: Option<Arc<tokio::sync::Notify>>,
     ) -> Self {
         Self {
             canonical_root,
             denied_paths,
             read_chunk_delay,
+            close_delay,
+            on_file_close_started,
             next_handle: AtomicU64::new(1),
             open_dirs: HashMap::new(),
             open_files: HashMap::new(),
@@ -625,6 +643,12 @@ impl SftpHandler for JailSftpHandler {
             return Ok(ok_status(id));
         }
         if let Some(open_file) = self.open_files.remove(key) {
+            if let Some(notify) = &self.on_file_close_started {
+                notify.notify_one();
+            }
+            if let Some(delay) = self.close_delay {
+                tokio::time::sleep(delay).await;
+            }
             let mut file = open_file.file.lock().await;
             let _ = file.flush().await;
             return Ok(ok_status(id));

@@ -9,7 +9,7 @@ import { SftpBrowser } from '../sftp/SftpBrowser';
 import { WorkspaceTabs } from '../terminal/WorkspaceTabs';
 import { type NavSection, Sidebar } from './Sidebar';
 
-/** Main authenticated application shell with persistent terminal workspace container. */
+/** Main authenticated application shell with persistent terminal and SFTP workspaces. */
 export function AppShell() {
   const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<NavSection>('hosts');
@@ -45,9 +45,17 @@ export function AppShell() {
 
         {activeSection === 'keychain' && <KeychainView />}
 
-        {activeSection === 'sftp' && <SftpBrowser />}
-
         {activeSection === 'settings' && <SettingsView />}
+
+        {/* Keep SFTP browser mounted in DOM across navigation so active SFTP sessions and transfers persist */}
+        <section
+          aria-label={t('sidebar.sftp')}
+          className={activeSection === 'sftp' ? 'h-full w-full' : 'hidden'}
+        >
+          <div data-testid="sftp-browser-slot" className="h-full w-full">
+            <SftpBrowser />
+          </div>
+        </section>
 
         {/* Keep terminal workspace mounted in DOM across navigation so SSH sessions and xterm buffers persist */}
         <section

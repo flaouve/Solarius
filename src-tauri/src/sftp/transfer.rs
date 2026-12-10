@@ -447,13 +447,17 @@ impl SftpManager {
             });
         }
 
-        if transfer_cancel.is_cancelled() {
+        let close_cancelled = tokio::select! {
+            biased;
+            _ = transfer_cancel.cancelled() => true,
+            _ = tokio::time::timeout(DISCONNECT_TIMEOUT, remote_file.close()) => false,
+        };
+
+        if close_cancelled || transfer_cancel.is_cancelled() {
             part_handle.cleanup().await;
-            drop(remote_file);
             return Err(SolariusError::TransferCancelled);
         }
 
-        let _ = tokio::time::timeout(DISCONNECT_TIMEOUT, remote_file.close()).await;
         part_handle.commit(local_path).await?;
 
         sink.send(TransferProgress {
@@ -1188,6 +1192,61 @@ mod tests {
         let completed_id = first_task.await.unwrap().expect("first transfer completes");
         assert_eq!(completed_id, dup_id);
         assert!(!manager.cancel_transfer(dup_id));
+        manager.close(sftp_id).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn download_cancel_during_remote_close_cleans_part_and_does_not_commit() {
+        let root_dir = tempfile::tempdir().expect("sftp root tempdir");
+        let local_dir = tempfile::tempdir().expect("local tempdir");
+        std::fs::write(root_dir.path().join("small.bin"), b"payload-bytes").expect("seed file");
+
+        let close_started = Arc::new(tokio::sync::Notify::new());
+        let (addr, _server) = TestSftpServer::spawn(TestSftpServerConfig {
+            root_dir: root_dir.path().to_path_buf(),
+            close_delay: Some(Duration::from_millis(400)),
+            on_file_close_started: Some(Arc::clone(&close_started)),
+            ..Default::default()
+        })
+        .await;
+
+        let (_vault_dir, vault, host_id) =
+            setup_vault_with_host(&addr.ip().to_string(), addr.port()).await;
+        let manager = Arc::new(SftpManager::new(vault, PendingHostKeyRegistry::new()));
+        let sftp_id = open_accepting_tofu(&manager, host_id).await;
+
+        let local_dest = local_dir.path().join("cancelled-at-close.bin");
+        let part_path = build_part_path(&local_dest);
+        let dl_id = Uuid::new_v4();
+        let (tx, _rx) = mpsc::unbounded_channel::<TransferProgress>();
+
+        let mgr = Arc::clone(&manager);
+        let dest_clone = local_dest.clone();
+        let dl_task = tokio::spawn(async move {
+            mgr.download_file(
+                sftp_id,
+                "/small.bin",
+                &dest_clone,
+                Some(dl_id),
+                TransferProgressSink::Mpsc(tx),
+            )
+            .await
+        });
+
+        tokio::time::timeout(Duration::from_secs(5), close_started.notified())
+            .await
+            .expect("server should reach remote_file.close()");
+        assert!(manager.cancel_transfer(dl_id));
+
+        let err = tokio::time::timeout(Duration::from_secs(5), dl_task)
+            .await
+            .expect("download task finishes promptly")
+            .expect("join dl_task")
+            .expect_err("expected TransferCancelled when cancelled during remote_file.close()");
+        assert!(matches!(err, SolariusError::TransferCancelled));
+        assert!(!local_dest.exists(), "local_dest must not be committed");
+        assert!(!part_path.exists(), "temporary .part file must be removed");
+
         manager.close(sftp_id).await.unwrap();
     }
 }
