@@ -1,7 +1,7 @@
 import { type FormEvent, useId, useState } from 'react';
-import { Palette, X } from 'lucide-react';
+import { Download, Palette, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { validateCustomTheme } from '../../lib/themes/apply';
+import { downloadThemeJson, validateCustomTheme } from '../../lib/themes/apply';
 import { BUILT_IN_THEMES } from '../../lib/themes/presets';
 import type {
   SolariusTheme,
@@ -11,6 +11,7 @@ import type {
 } from '../../lib/themes/types';
 
 export interface ThemeEditorModalProps {
+  mode?: 'create' | 'edit';
   initialTheme?: SolariusTheme | null;
   onSave: (theme: SolariusTheme) => void;
   onClose: () => void;
@@ -40,13 +41,26 @@ function toColorPickerValue(hex: string): string {
   return /^#[0-9a-fA-F]{6}/.test(hex) ? hex.slice(0, 7) : '#000000';
 }
 
+function generateCustomThemeId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `custom-${crypto.randomUUID()}`;
+  }
+  return `custom-${Date.now()}`;
+}
+
 /** Modal for creating or editing a custom Solarius UI + xterm.js theme. */
-export function ThemeEditorModal({ initialTheme, onSave, onClose }: ThemeEditorModalProps) {
+export function ThemeEditorModal({
+  mode = 'create',
+  initialTheme,
+  onSave,
+  onClose,
+}: ThemeEditorModalProps) {
   const { t } = useTranslation();
-  const isEditing = Boolean(initialTheme?.isCustom);
+  const isEditing = mode === 'edit' && Boolean(initialTheme);
 
   const basePreset = initialTheme ?? BUILT_IN_THEMES[0];
 
+  const [createdId] = useState<string>(() => generateCustomThemeId());
   const [name, setName] = useState(
     isEditing ? basePreset.name : `${basePreset.name} Custom`,
   );
@@ -85,12 +99,10 @@ export function ThemeEditorModal({ initialTheme, onSave, onClose }: ThemeEditorM
     setTerminal((prev) => ({ ...prev, [key]: value }));
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function validateCurrentTheme(): SolariusTheme | null {
     setError(null);
-
     const candidate: SolariusTheme = {
-      id: isEditing && initialTheme ? initialTheme.id : `custom-${Date.now()}`,
+      id: isEditing && initialTheme ? initialTheme.id : createdId,
       name,
       appearance,
       isCustom: true,
@@ -101,10 +113,24 @@ export function ThemeEditorModal({ initialTheme, onSave, onClose }: ThemeEditorM
     const result = validateCustomTheme(candidate);
     if (!result.ok) {
       setError(result.error);
-      return;
+      return null;
     }
+    return result.theme;
+  }
 
-    onSave(result.theme);
+  function handleExportJson() {
+    const validated = validateCurrentTheme();
+    if (validated) {
+      downloadThemeJson(validated);
+    }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validated = validateCurrentTheme();
+    if (validated) {
+      onSave(validated);
+    }
   }
 
   return (
@@ -308,20 +334,30 @@ export function ThemeEditorModal({ initialTheme, onSave, onClose }: ThemeEditorM
             </div>
           )}
 
-          <div className="flex justify-end gap-2 border-t border-[var(--border-color)] pt-4">
+          <div className="flex items-center justify-between gap-2 border-t border-[var(--border-color)] pt-4">
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-4 py-2 text-xs font-medium hover:bg-[var(--bg-hover)] cursor-pointer"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-2 text-xs font-medium hover:bg-[var(--bg-hover)] cursor-pointer"
             >
-              {t('common.cancel')}
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t('settings.themeEditor.exportJsonButton')}</span>
             </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer"
-            >
-              {t('settings.themeEditor.saveButton')}
-            </button>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-4 py-2 text-xs font-medium hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+              >
+                {t('settings.themeEditor.saveButton')}
+              </button>
+            </div>
           </div>
         </form>
       </div>

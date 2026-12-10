@@ -15,6 +15,7 @@ import type { NavSection } from './Sidebar';
 
 export interface TitleBarProps {
   title: string;
+  activeSection?: NavSection;
   sidebarOpen?: boolean;
   onToggleSidebar?: () => void;
   onNewLocalTerminal?: () => void;
@@ -30,6 +31,7 @@ function isTauriRuntime(): boolean {
 /** Frameless 38px Solarius-native titlebar with drag region, quick actions, and flat window controls. */
 export function TitleBar({
   title,
+  activeSection,
   sidebarOpen = true,
   onToggleSidebar,
   onNewLocalTerminal,
@@ -124,6 +126,7 @@ export function TitleBar({
     label: string;
     icon: typeof Server;
   }> = [
+    { section: 'terminal', label: t('sidebar.terminal', { defaultValue: 'Terminal' }), icon: Terminal },
     { section: 'hosts', label: t('sidebar.hosts', { defaultValue: 'Hosts' }), icon: Server },
     { section: 'keychain', label: t('sidebar.keychain', { defaultValue: 'Keychain' }), icon: KeyRound },
     { section: 'sftp', label: t('sidebar.sftp', { defaultValue: 'SFTP' }), icon: FolderSync },
@@ -182,18 +185,26 @@ export function TitleBar({
             <span className="mx-1 h-4 w-px bg-[var(--border-color)]" aria-hidden="true" />
 
             <nav aria-label={t('titlebar.quickNav', { defaultValue: 'Quick navigation' })} className="flex items-center gap-0.5">
-              {quickNavItems.map(({ section, label, icon: Icon }) => (
-                <button
-                  key={section}
-                  type="button"
-                  onClick={() => onNavigate?.(section)}
-                  aria-label={label}
-                  title={label}
-                  className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
-                >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              ))}
+              {quickNavItems.map(({ section, label, icon: Icon }) => {
+                const isActive = activeSection === section;
+                return (
+                  <button
+                    key={section}
+                    type="button"
+                    onClick={() => onNavigate?.(section)}
+                    aria-label={label}
+                    aria-current={isActive ? 'page' : undefined}
+                    title={label}
+                    className={`flex h-7 w-7 items-center justify-center rounded transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[var(--accent-muted)] text-[var(--accent)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                );
+              })}
             </nav>
           </>
         )}
@@ -203,7 +214,6 @@ export function TitleBar({
       <div
         data-testid="titlebar-drag-region"
         data-tauri-drag-region
-        onDoubleClick={() => void handleToggleMaximize()}
         className="flex h-full min-w-0 flex-1 items-center justify-center px-4"
       >
         <span

@@ -52,6 +52,7 @@ export function AppShell() {
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)]">
       <TitleBar
         title={titlebarTitle}
+        activeSection={activeSection}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
         onNewLocalTerminal={handleNewLocalTerminal}

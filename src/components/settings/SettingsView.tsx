@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useId, useRef, useState } from 'react';
 import {
   Download,
   FileArchive,
@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatIpcError } from '../../lib/ipc';
-import { resolveThemeById } from '../../lib/themes/apply';
+import { downloadThemeJson, resolveThemeById, validateCustomTheme } from '../../lib/themes/apply';
 import { BUILT_IN_THEMES } from '../../lib/themes/presets';
 import type { SolariusTheme } from '../../lib/themes/types';
 import type { SupportedLanguage } from '../../i18n';
@@ -55,13 +55,58 @@ export function SettingsView() {
   const [portabilityMode, setPortabilityMode] = useState<PortabilityModalMode | null>(null);
   const [themeEditorState, setThemeEditorState] = useState<{
     open: boolean;
+    mode: 'create' | 'edit';
     initialTheme: SolariusTheme | null;
-  }>({ open: false, initialTheme: null });
+  }>({ open: false, mode: 'create', initialTheme: null });
+  const [themeImportError, setThemeImportError] = useState<string | null>(null);
+  const themeImportInputRef = useRef<HTMLInputElement | null>(null);
 
   const fontFamilyId = useId();
   const fontSizeId = useId();
   const autoLockId = useId();
   const fido2LabelId = useId();
+
+  async function handleImportThemeFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+
+    setThemeImportError(null);
+    let rawText: string;
+    try {
+      if (typeof file.text === 'function') {
+        rawText = await file.text();
+      } else {
+        rawText = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result ?? ''));
+          reader.onerror = () => reject(reader.error ?? new Error('Failed to read file'));
+          reader.readAsText(file);
+        });
+      }
+    } catch {
+      setThemeImportError(t('settings.appearance.importThemeInvalidJson'));
+      return;
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      setThemeImportError(t('settings.appearance.importThemeInvalidJson'));
+      return;
+    }
+
+    const result = validateCustomTheme(parsed);
+    if (!result.ok) {
+      setThemeImportError(result.error);
+      return;
+    }
+
+    addCustomTheme(result.theme);
+  }
 
   async function handleEnrollFido2(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -101,21 +146,48 @@ export function SettingsView() {
 
           <div className="space-y-4">
             <div>
-              <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                 <span className="text-xs font-medium opacity-90">
                   {t('settings.appearance.theme')}
                 </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setThemeEditorState({ open: true, initialTheme: activeTheme })
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-                >
-                  <Plus className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-                  <span>{t('settings.appearance.createCustomTheme')}</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={themeImportInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    aria-label={t('settings.appearance.importCustomTheme')}
+                    onChange={(e) => void handleImportThemeFile(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => themeImportInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                    <span>{t('settings.appearance.importCustomTheme')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setThemeEditorState({ open: true, mode: 'create', initialTheme: activeTheme })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                    <span>{t('settings.appearance.createCustomTheme')}</span>
+                  </button>
+                </div>
               </div>
+
+              {themeImportError && (
+                <div
+                  role="alert"
+                  className="mb-2.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
+                >
+                  {themeImportError}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {allThemes.map((item) => {
@@ -180,8 +252,17 @@ export function SettingsView() {
                         <div className="flex items-center justify-end gap-1 border-t border-[var(--border-color)] px-2 py-1">
                           <button
                             type="button"
+                            onClick={() => downloadThemeJson(item)}
+                            aria-label={t('settings.appearance.exportCustomTheme')}
+                            title={t('settings.appearance.exportCustomTheme')}
+                            className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            <Download className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
-                              setThemeEditorState({ open: true, initialTheme: item })
+                              setThemeEditorState({ open: true, mode: 'edit', initialTheme: item })
                             }
                             aria-label={t('settings.appearance.editCustomTheme')}
                             className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
@@ -417,17 +498,18 @@ export function SettingsView() {
 
       {themeEditorState.open && (
         <ThemeEditorModal
+          mode={themeEditorState.mode}
           initialTheme={themeEditorState.initialTheme}
           onSave={(savedTheme) => {
-            if (themeEditorState.initialTheme?.isCustom) {
+            if (themeEditorState.mode === 'edit') {
               updateCustomTheme(savedTheme);
               setTheme(savedTheme.id);
             } else {
               addCustomTheme(savedTheme);
             }
-            setThemeEditorState({ open: false, initialTheme: null });
+            setThemeEditorState({ open: false, mode: 'create', initialTheme: null });
           }}
-          onClose={() => setThemeEditorState({ open: false, initialTheme: null })}
+          onClose={() => setThemeEditorState({ open: false, mode: 'create', initialTheme: null })}
         />
       )}
     </div>

@@ -284,7 +284,7 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
           termRef.current?.focus();
         }
       }}
-      className={`relative flex h-full w-full flex-col overflow-hidden bg-[var(--bg-primary)] ${
+      className={`relative flex h-full w-full flex-col overflow-hidden bg-[var(--terminal-bg)] ${
         isActive ? 'ring-1 ring-inset ring-[var(--accent)]/60' : ''
       }`}
     >

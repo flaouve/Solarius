@@ -2,6 +2,12 @@ import { BUILT_IN_THEMES } from './presets';
 import type { SolariusTheme, UiColorTokens, XtermColorPalette } from './types';
 
 export const HEX_COLOR_REGEX = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+export const VALID_THEME_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
+const RESERVED_THEME_IDS = new Set<string>([
+  'dark',
+  'light',
+  ...BUILT_IN_THEMES.map((t) => t.id),
+]);
 
 const UI_CSS_VAR_MAP: ReadonlyArray<readonly [keyof UiColorTokens, string]> = [
   ['bgPrimary', '--bg-primary'],
@@ -58,7 +64,7 @@ function slugifyThemeName(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `custom-${base || 'theme'}`;
+  return `custom-${base || 'theme'}`.slice(0, 64);
 }
 
 /** Validates an untrusted custom theme object, ensuring safe hex colors and required fields. */
@@ -112,10 +118,32 @@ export function validateCustomTheme(
     terminal.cursorAccent = rawTerminal.cursorAccent;
   }
 
-  const id =
-    typeof candidate.id === 'string' && candidate.id.trim().length > 0
-      ? candidate.id.trim()
-      : slugifyThemeName(name);
+  let id: string;
+  if (candidate.id !== undefined) {
+    if (typeof candidate.id !== 'string') {
+      return { ok: false, error: 'Theme ID must be a string.' };
+    }
+    const trimmedId = candidate.id.trim();
+    if (trimmedId.length > 0) {
+      if (!VALID_THEME_ID_REGEX.test(trimmedId)) {
+        return {
+          ok: false,
+          error: 'Theme ID must be 1-64 alphanumeric, dash, or underscore characters.',
+        };
+      }
+      if (RESERVED_THEME_IDS.has(trimmedId)) {
+        return {
+          ok: false,
+          error: 'Theme ID cannot collide with a built-in theme ID.',
+        };
+      }
+      id = trimmedId;
+    } else {
+      id = slugifyThemeName(name);
+    }
+  } else {
+    id = slugifyThemeName(name);
+  }
 
   return {
     ok: true,
@@ -123,7 +151,7 @@ export function validateCustomTheme(
       id,
       name,
       appearance: candidate.appearance,
-      isCustom: typeof candidate.isCustom === 'boolean' ? candidate.isCustom : true,
+      isCustom: true,
       ui,
       terminal,
     },
@@ -171,4 +199,19 @@ export function applySolariusTheme(
   if (updater) {
     updater(theme.terminal);
   }
+}
+
+/** Triggers a browser download of a SolariusTheme serialized as formatted JSON. */
+export function downloadThemeJson(theme: SolariusTheme): void {
+  const json = JSON.stringify(theme, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  const safeSlug = theme.id.replace(/[^a-zA-Z0-9_-]/g, '-');
+  link.download = `${safeSlug || 'solarius-theme'}.json`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }

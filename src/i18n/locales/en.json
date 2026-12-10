@@ -251,6 +251,9 @@
       "themeDark": "Dark",
       "themeLight": "Light",
       "createCustomTheme": "Create Custom Theme",
+      "importCustomTheme": "Import JSON",
+      "exportCustomTheme": "Export custom theme",
+      "importThemeInvalidJson": "Invalid theme JSON file. Please check the syntax and try again.",
       "customBadge": "Custom",
       "editCustomTheme": "Edit custom theme",
       "deleteCustomTheme": "Delete custom theme",
@@ -269,6 +272,7 @@
       "terminalColorsTitle": "Terminal Colors",
       "previewTitle": "Live Preview",
       "saveButton": "Save & Apply Theme",
+      "exportJsonButton": "Export JSON",
       "tokens": {
         "bgPrimary": "Primary Background",
         "bgSecondary": "Secondary Background",

@@ -251,6 +251,9 @@
       "themeDark": "Koyu",
       "themeLight": "Açık",
       "createCustomTheme": "Özel Tema Oluştur",
+      "importCustomTheme": "JSON İçe Aktar",
+      "exportCustomTheme": "Özel temayı dışa aktar",
+      "importThemeInvalidJson": "Geçersiz tema JSON dosyası. Lütfen sözdizimini kontrol edip tekrar deneyin.",
       "customBadge": "Özel",
       "editCustomTheme": "Özel temayı düzenle",
       "deleteCustomTheme": "Özel temayı sil",
@@ -269,6 +272,7 @@
       "terminalColorsTitle": "Terminal Renkleri",
       "previewTitle": "Canlı Önizleme",
       "saveButton": "Kaydet ve Uygula",
+      "exportJsonButton": "JSON Dışa Aktar",
       "tokens": {
         "bgPrimary": "Birincil Arka Plan",
         "bgSecondary": "İkincil Arka Plan",

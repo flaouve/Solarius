@@ -60,6 +60,7 @@ describe('TitleBar', () => {
     render(
       <TitleBar
         title="Solarius"
+        activeSection="settings"
         sidebarOpen={true}
         onToggleSidebar={onToggleSidebar}
         onNewLocalTerminal={onNewLocalTerminal}
@@ -68,20 +69,25 @@ describe('TitleBar', () => {
       />,
     );
 
+    expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Terminal' })).not.toHaveAttribute('aria-current');
+
     fireEvent.click(screen.getByRole('button', { name: /collapse sidebar/i }));
     expect(onToggleSidebar).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: /new local terminal/i }));
     expect(onNewLocalTerminal).toHaveBeenCalledTimes(1);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
     fireEvent.click(screen.getByRole('button', { name: /hosts/i }));
     fireEvent.click(screen.getByRole('button', { name: /keychain/i }));
     fireEvent.click(screen.getByRole('button', { name: /sftp/i }));
     fireEvent.click(screen.getByRole('button', { name: /settings/i }));
-    expect(onNavigate).toHaveBeenNthCalledWith(1, 'hosts');
-    expect(onNavigate).toHaveBeenNthCalledWith(2, 'keychain');
-    expect(onNavigate).toHaveBeenNthCalledWith(3, 'sftp');
-    expect(onNavigate).toHaveBeenNthCalledWith(4, 'settings');
+    expect(onNavigate).toHaveBeenNthCalledWith(1, 'terminal');
+    expect(onNavigate).toHaveBeenNthCalledWith(2, 'hosts');
+    expect(onNavigate).toHaveBeenNthCalledWith(3, 'keychain');
+    expect(onNavigate).toHaveBeenNthCalledWith(4, 'sftp');
+    expect(onNavigate).toHaveBeenNthCalledWith(5, 'settings');
 
     fireEvent.click(screen.getByRole('button', { name: /lock vault/i }));
     expect(onLockVault).toHaveBeenCalledTimes(1);
@@ -126,10 +132,9 @@ describe('TitleBar', () => {
       expect(mockWindow.toggleMaximize).toHaveBeenCalledTimes(1);
     });
 
+    // Double-clicking data-tauri-drag-region is handled natively by Tauri v2, not JS onDoubleClick.
     fireEvent.doubleClick(screen.getByTestId('titlebar-drag-region'));
-    await waitFor(() => {
-      expect(mockWindow.toggleMaximize).toHaveBeenCalledTimes(2);
-    });
+    expect(mockWindow.toggleMaximize).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: /close/i }));
     await waitFor(() => {
