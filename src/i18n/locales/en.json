@@ -29,9 +29,20 @@
     "sftp": "SFTP",
     "settings": "Settings",
     "terminal": "Terminal",
+    "localTerminal": "Local Terminal",
+    "searchSessions": "Search sessions...",
+    "noSessions": "No saved hosts yet.",
     "lock": "Lock Vault",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar"
+  },
+  "titlebar": {
+    "newLocalTerminal": "New local terminal",
+    "quickNav": "Quick navigation",
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "unmaximize": "Unmaximize",
+    "close": "Close"
   },
   "hosts": {
     "title": "Hosts",

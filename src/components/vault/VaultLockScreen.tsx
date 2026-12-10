@@ -24,7 +24,7 @@ export function VaultLockScreen() {
 
   if (status === null) {
     return (
-      <main className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-primary)] text-[var(--text-primary)]">
+      <main className="min-h-full flex items-center justify-center p-6 bg-[var(--bg-primary)] text-[var(--text-primary)]">
         <p className="text-sm opacity-75">{t('vault.loading')}</p>
       </main>
     );
@@ -32,7 +32,7 @@ export function VaultLockScreen() {
 
   if (!status.exists) {
     return (
-      <main className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-primary)] text-[var(--text-primary)]">
+      <main className="min-h-full flex items-center justify-center p-6 bg-[var(--bg-primary)] text-[var(--text-primary)]">
         <VaultSetupModal />
       </main>
     );
@@ -82,7 +82,7 @@ export function VaultLockScreen() {
   const showFido2Prompt = !isRecoveryMode && status.fido2_enabled && submitting;
 
   return (
-    <main className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-primary)] text-[var(--text-primary)]">
+    <main className="min-h-full flex items-center justify-center p-6 bg-[var(--bg-primary)] text-[var(--text-primary)]">
       <section className="w-full max-w-md rounded-xl border border-slate-500/20 bg-[var(--bg-secondary)] p-8 shadow-lg">
         <div className="flex items-center gap-3 mb-4">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--accent)]/15 text-[var(--accent)]">

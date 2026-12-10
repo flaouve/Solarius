@@ -239,6 +239,14 @@ export interface SolariusIpc {
   ): Promise<string>;
   sftpCancelTransfer(transferId: string): Promise<boolean>;
   sftpClose(sftpId: string): Promise<void>;
+  localPtySpawn(
+    cols: number,
+    rows: number,
+    onEvent: (event: TerminalEvent) => void,
+  ): Promise<string>;
+  localPtySendInput(sessionId: string, data: number[]): Promise<void>;
+  localPtyResize(sessionId: string, cols: number, rows: number): Promise<void>;
+  localPtyClose(sessionId: string): Promise<void>;
 }
 
 const tauriIpc: SolariusIpc = {
@@ -306,6 +314,16 @@ const tauriIpc: SolariusIpc = {
   },
   sftpCancelTransfer: (transferId) => invoke<boolean>('sftp_cancel_transfer', { transferId }),
   sftpClose: (sftpId) => invoke<void>('sftp_close', { sftpId }),
+  localPtySpawn: (cols, rows, onEvent) => {
+    const channel = new Channel<TerminalEvent>();
+    channel.onmessage = onEvent;
+    return invoke<string>('local_pty_spawn', { cols, rows, onEvent: channel });
+  },
+  localPtySendInput: (sessionId, data) =>
+    invoke<void>('local_pty_send_input', { sessionId, data }),
+  localPtyResize: (sessionId, cols, rows) =>
+    invoke<void>('local_pty_resize', { sessionId, cols, rows }),
+  localPtyClose: (sessionId) => invoke<void>('local_pty_close', { sessionId }),
 };
 
 export let ipc: SolariusIpc = tauriIpc;

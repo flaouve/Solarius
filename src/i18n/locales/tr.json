@@ -29,9 +29,20 @@
     "sftp": "SFTP",
     "settings": "Ayarlar",
     "terminal": "Terminal",
+    "localTerminal": "Yerel Terminal",
+    "searchSessions": "Oturumları ara...",
+    "noSessions": "Henüz kayıtlı sunucu yok.",
     "lock": "Kasayı Kilitle",
     "collapse": "Kenar çubuğunu daralt",
     "expand": "Kenar çubuğunu genişlet"
+  },
+  "titlebar": {
+    "newLocalTerminal": "Yeni yerel terminal",
+    "quickNav": "Hızlı gezinme",
+    "minimize": "Küçült",
+    "maximize": "Ekranı kapla",
+    "unmaximize": "Önceki boyut",
+    "close": "Kapat"
   },
   "hosts": {
     "title": "Sunucular",

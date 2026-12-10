@@ -28,6 +28,7 @@ registerTerminalThemeUpdater(applyThemeToAll);
 
 export interface TerminalRuntime {
   paneId: string;
+  paneKind: 'ssh' | 'local';
   hostElement: HTMLDivElement;
   term: Terminal;
   fitAddon: FitAddon;
@@ -45,9 +46,13 @@ export interface TerminalRuntime {
 const runtimeRegistry = new Map<string, TerminalRuntime>();
 
 /** Returns an existing terminal runtime for `paneId`, or creates and caches a new one. */
-export function getOrCreateTerminalRuntime(paneId: string): TerminalRuntime {
+export function getOrCreateTerminalRuntime(
+  paneId: string,
+  paneKind: 'ssh' | 'local' = 'ssh',
+): TerminalRuntime {
   const existing = runtimeRegistry.get(paneId);
   if (existing && !existing.disposed) {
+    existing.paneKind = paneKind;
     return existing;
   }
 
@@ -99,11 +104,17 @@ export function getOrCreateTerminalRuntime(paneId: string): TerminalRuntime {
     if (!activeSessionId) {
       return;
     }
-    void ipc.sshSendInput(activeSessionId, Array.from(encoder.encode(data))).catch(() => {});
+    const bytes = Array.from(encoder.encode(data));
+    if (runtime.paneKind === 'local') {
+      void ipc.localPtySendInput(activeSessionId, bytes).catch(() => {});
+    } else {
+      void ipc.sshSendInput(activeSessionId, bytes).catch(() => {});
+    }
   });
 
   const runtime: TerminalRuntime = {
     paneId,
+    paneKind,
     hostElement,
     term,
     fitAddon,

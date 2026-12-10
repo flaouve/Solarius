@@ -1,4 +1,4 @@
-import { Columns2, Rows2, SquareX, Terminal as TerminalIcon, X } from 'lucide-react';
+import { Columns2, Plus, Rows2, SquareX, Terminal as TerminalIcon, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { type PaneStatus, type SplitLeaf, type SplitNode, useWorkspaceStore } from '../../stores/workspaceStore';
 import { SplitPaneNode } from './SplitPaneNode';
@@ -35,13 +35,14 @@ export function WorkspaceTabs() {
   const tabs = useWorkspaceStore((state) => state.tabs);
   const activeTabId = useWorkspaceStore((state) => state.activeTabId);
   const setActiveTab = useWorkspaceStore((state) => state.setActiveTab);
+  const openLocalTab = useWorkspaceStore((state) => state.openLocalTab);
   const splitPane = useWorkspaceStore((state) => state.splitPane);
   const closePane = useWorkspaceStore((state) => state.closePane);
   const closeTab = useWorkspaceStore((state) => state.closeTab);
 
   if (tabs.length === 0) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center p-8 text-center">
+      <div className="flex h-full w-full flex-col items-center justify-center bg-[var(--bg-primary)] p-8 text-center">
         <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--accent-muted)] text-[var(--accent)]">
           <TerminalIcon className="h-6 w-6" aria-hidden="true" />
         </div>
@@ -49,6 +50,14 @@ export function WorkspaceTabs() {
         <p className="mt-1 max-w-sm text-sm text-[var(--text-secondary)]">
           {t('terminal.emptySubtitle')}
         </p>
+        <button
+          type="button"
+          onClick={() => openLocalTab(t('sidebar.localTerminal', { defaultValue: 'Local Terminal' }))}
+          className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] cursor-pointer"
+        >
+          <TerminalIcon className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{t('sidebar.localTerminal', { defaultValue: 'Local Terminal' })}</span>
+        </button>
       </div>
     );
   }
@@ -98,6 +107,15 @@ export function WorkspaceTabs() {
               </div>
             );
           })}
+          <button
+            type="button"
+            title={t('titlebar.newLocalTerminal', { defaultValue: 'New local terminal' })}
+            aria-label={t('titlebar.newLocalTerminal', { defaultValue: 'New local terminal' })}
+            onClick={() => openLocalTab(t('sidebar.localTerminal', { defaultValue: 'Local Terminal' }))}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
         </div>
 
         <div className="ml-2 flex shrink-0 items-center gap-1">

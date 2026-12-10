@@ -56,7 +56,8 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
     let mounted = true;
     let resizeTimer: number | undefined;
 
-    const runtime = getOrCreateTerminalRuntime(pane.paneId);
+    const isLocal = pane.paneKind === 'local';
+    const runtime = getOrCreateTerminalRuntime(pane.paneId, pane.paneKind ?? 'ssh');
     runtimeRef.current = runtime;
     termRef.current = runtime.term;
     fitAddonRef.current = runtime.fitAddon;
@@ -88,13 +89,12 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
         }
         const activeSessionId = runtime.sessionId;
         if (activeSessionId) {
-          void ipc
-            .sshResize(
-              activeSessionId,
-              Math.max(1, runtime.term.cols),
-              Math.max(1, runtime.term.rows),
-            )
-            .catch(() => {});
+          const cols = Math.max(1, runtime.term.cols);
+          const rows = Math.max(1, runtime.term.rows);
+          const resizePromise = isLocal
+            ? ipc.localPtyResize(activeSessionId, cols, rows)
+            : ipc.sshResize(activeSessionId, cols, rows);
+          void resizePromise.catch(() => {});
         }
       }, 75);
     });
@@ -146,7 +146,7 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
     };
 
     if (
-      pane.hostId &&
+      (isLocal || pane.hostId) &&
       !runtime.connecting &&
       !runtime.sessionId &&
       useWorkspaceStore.getState().tryBeginConnect(pane.paneId)
@@ -154,12 +154,19 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
       runtime.connecting = true;
       const cols = Math.max(1, runtime.term.cols || 80);
       const rows = Math.max(1, runtime.term.rows || 24);
-      ipc
-        .sshConnect(pane.hostId, cols, rows, handleTerminalEvent)
+      const connectPromise = isLocal
+        ? ipc.localPtySpawn(cols, rows, handleTerminalEvent)
+        : ipc.sshConnect(pane.hostId!, cols, rows, handleTerminalEvent);
+
+      connectPromise
         .then((sessionId) => {
           runtime.connecting = false;
           if (runtime.disposed) {
-            void ipc.sshDisconnect(sessionId).catch(() => {});
+            if (isLocal) {
+              void ipc.localPtyClose(sessionId).catch(() => {});
+            } else {
+              void ipc.sshDisconnect(sessionId).catch(() => {});
+            }
             return;
           }
           runtime.sessionId = sessionId;
@@ -217,7 +224,7 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
       fitAddonRef.current = null;
       runtimeRef.current = null;
     };
-  }, [pane.paneId, pane.hostId]);
+  }, [pane.paneId, pane.hostId, pane.paneKind]);
 
   useEffect(() => {
     const term = termRef.current;

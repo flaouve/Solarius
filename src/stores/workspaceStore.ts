@@ -2,12 +2,14 @@ import { create } from 'zustand';
 import { disposeTerminalRuntime } from '../components/terminal/terminalRegistry';
 import { ipc } from '../lib/ipc';
 
+export type PaneKind = 'ssh' | 'local';
 export type PaneStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error';
 export type SplitDirection = 'horizontal' | 'vertical';
 
 export interface SplitLeaf {
   type: 'leaf';
   paneId: string;
+  paneKind: PaneKind;
   hostId?: string;
   sessionId?: string;
   status: PaneStatus;
@@ -35,9 +37,11 @@ export interface WorkspaceState {
   tabs: WorkspaceTab[];
   activeTabId: string | null;
   openTab: (hostId: string, title?: string) => string;
+  openLocalTab: (title?: string) => string;
   setActiveTab: (tabId: string) => void;
   setActivePane: (tabId: string, paneId: string) => void;
   splitPane: (paneId: string, direction: SplitDirection, hostId?: string) => string | null;
+  splitPaneLocal: (paneId: string, direction: SplitDirection) => string | null;
   setPaneSession: (paneId: string, sessionId: string | undefined) => void;
   setPaneStatus: (paneId: string, status: PaneStatus, disconnectReason?: string) => void;
   tryBeginConnect: (paneId: string) => boolean;
@@ -46,17 +50,22 @@ export interface WorkspaceState {
   closeAllTabs: () => Promise<void>;
 }
 
+interface SessionToClose {
+  sessionId: string;
+  paneKind: PaneKind;
+}
+
 let idCounter = 0;
 function nextId(prefix: string): string {
   idCounter += 1;
   return `${prefix}-${Date.now().toString(36)}-${idCounter}`;
 }
 
-function collectSessionIds(node: SplitNode): string[] {
+function collectSessions(node: SplitNode): SessionToClose[] {
   if (node.type === 'leaf') {
-    return node.sessionId ? [node.sessionId] : [];
+    return node.sessionId ? [{ sessionId: node.sessionId, paneKind: node.paneKind }] : [];
   }
-  return [...collectSessionIds(node.first), ...collectSessionIds(node.second)];
+  return [...collectSessions(node.first), ...collectSessions(node.second)];
 }
 
 function collectPaneIds(node: SplitNode): string[] {
@@ -153,12 +162,16 @@ function removeLeafFromTree(
   return { node, removed: null };
 }
 
-async function disconnectSessions(sessionIds: string[]): Promise<void> {
-  if (sessionIds.length === 0) {
+async function disconnectSessions(sessions: SessionToClose[]): Promise<void> {
+  if (sessions.length === 0) {
     return;
   }
   await Promise.allSettled(
-    sessionIds.map((sessionId) => ipc.sshDisconnect(sessionId).catch(() => {})),
+    sessions.map(({ sessionId, paneKind }) =>
+      paneKind === 'local'
+        ? ipc.localPtyClose(sessionId).catch(() => {})
+        : ipc.sshDisconnect(sessionId).catch(() => {}),
+    ),
   );
 }
 
@@ -176,7 +189,29 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       root: {
         type: 'leaf',
         paneId,
+        paneKind: 'ssh',
         hostId,
+        status: 'idle',
+      },
+    };
+    set((state) => ({
+      tabs: [...state.tabs, newTab],
+      activeTabId: tabId,
+    }));
+    return tabId;
+  },
+
+  openLocalTab: (title) => {
+    const tabId = nextId('tab');
+    const paneId = nextId('pane');
+    const newTab: WorkspaceTab = {
+      tabId,
+      title: title ?? 'Local Terminal',
+      activePaneId: paneId,
+      root: {
+        type: 'leaf',
+        paneId,
+        paneKind: 'local',
         status: 'idle',
       },
     };
@@ -218,10 +253,48 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       tabs: state.tabs.map((tab) => {
         const result = mapLeaf(tab.root, paneId, (leaf) => {
           created = true;
+          const isLocal = hostId === undefined && leaf.paneKind === 'local';
           const newLeaf: SplitLeaf = {
             type: 'leaf',
             paneId: newPaneId,
-            hostId: hostId ?? leaf.hostId,
+            paneKind: isLocal ? 'local' : 'ssh',
+            hostId: isLocal ? undefined : (hostId ?? leaf.hostId),
+            status: 'idle',
+          };
+          return {
+            type: 'split',
+            id: nextId('split'),
+            direction,
+            first: leaf,
+            second: newLeaf,
+          };
+        });
+        if (!result.changed) {
+          return tab;
+        }
+        return {
+          ...tab,
+          root: result.node,
+          activePaneId: newPaneId,
+        };
+      }),
+    }));
+
+    return created ? newPaneId : null;
+  },
+
+  splitPaneLocal: (paneId, direction) => {
+    const newPaneId = nextId('pane');
+    let created = false;
+
+    set((state) => ({
+      tabs: state.tabs.map((tab) => {
+        const result = mapLeaf(tab.root, paneId, (leaf) => {
+          created = true;
+          const newLeaf: SplitLeaf = {
+            type: 'leaf',
+            paneId: newPaneId,
+            paneKind: 'local',
             status: 'idle',
           };
           return {
@@ -313,7 +386,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
 
-    const sessionIds = collectSessionIds(removed);
+    const sessions = collectSessions(removed);
     const paneIds = collectPaneIds(removed);
     disposePaneRuntimes(paneIds);
 
@@ -334,7 +407,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       });
     }
 
-    await disconnectSessions(sessionIds);
+    await disconnectSessions(sessions);
   },
 
   closeTab: async (tabId) => {
@@ -345,7 +418,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
 
     const tab = state.tabs[tabIndex];
-    const sessionIds = collectSessionIds(tab.root);
+    const sessions = collectSessions(tab.root);
     const paneIds = collectPaneIds(tab.root);
     disposePaneRuntimes(paneIds);
     const nextTabs = state.tabs.filter((t) => t.tabId !== tabId);
@@ -355,15 +428,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         : state.activeTabId;
 
     set({ tabs: nextTabs, activeTabId: nextActiveTabId });
-    await disconnectSessions(sessionIds);
+    await disconnectSessions(sessions);
   },
 
   closeAllTabs: async () => {
     const state = get();
-    const sessionIds = state.tabs.flatMap((tab) => collectSessionIds(tab.root));
+    const sessions = state.tabs.flatMap((tab) => collectSessions(tab.root));
     const paneIds = state.tabs.flatMap((tab) => collectPaneIds(tab.root));
     disposePaneRuntimes(paneIds);
     set({ tabs: [], activeTabId: null });
-    await disconnectSessions(sessionIds);
+    await disconnectSessions(sessions);
   },
 }));

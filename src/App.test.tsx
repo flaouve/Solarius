@@ -48,6 +48,10 @@ function createMockIpc(overrides: Partial<SolariusIpc> = {}): SolariusIpc {
     sftpDownload: vi.fn(),
     sftpCancelTransfer: vi.fn().mockResolvedValue(false),
     sftpClose: vi.fn().mockResolvedValue(undefined),
+    localPtySpawn: vi.fn().mockResolvedValue('local-1'),
+    localPtySendInput: vi.fn().mockResolvedValue(undefined),
+    localPtyResize: vi.fn().mockResolvedValue(undefined),
+    localPtyClose: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }

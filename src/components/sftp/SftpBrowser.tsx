@@ -52,13 +52,19 @@ import { TransferBar, type TransferItem } from './TransferBar';
 type SortField = 'name' | 'size' | 'permissions' | 'modified_unix';
 type SortDirection = 'asc' | 'desc';
 
+export interface SftpBrowserProps {
+  initialHostId?: string;
+}
+
 /** Interactive SFTP remote file browser with breadcrumbs, sorting, file CRUD, TOFU modal, and transfer queue. */
-export function SftpBrowser() {
+export function SftpBrowser({ initialHostId }: SftpBrowserProps = {}) {
   const { t } = useTranslation();
   const hosts = useVaultStore((state) => state.hosts);
   const hostSelectId = useId();
 
-  const [selectedHostId, setSelectedHostId] = useState<string>(() => hosts[0]?.id ?? '');
+  const [selectedHostId, setSelectedHostId] = useState<string>(
+    () => initialHostId ?? hosts[0]?.id ?? '',
+  );
   const [sftpId, setSftpId] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [loadingDir, setLoadingDir] = useState(false);
@@ -83,6 +89,12 @@ export function SftpBrowser() {
   useEffect(() => {
     currentPathRef.current = currentPath;
   }, [currentPath]);
+
+  useEffect(() => {
+    if (initialHostId && !sftpId) {
+      setSelectedHostId(initialHostId);
+    }
+  }, [initialHostId, sftpId]);
 
   const effectiveHostId = useMemo(() => {
     if (selectedHostId && hosts.some((h) => h.id === selectedHostId)) {
