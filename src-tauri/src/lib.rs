@@ -2,6 +2,7 @@ use tauri::Manager;
 
 pub mod commands;
 pub mod error;
+pub mod local_pty;
 pub mod security_key;
 pub mod sftp;
 pub mod ssh;
@@ -77,6 +78,10 @@ pub fn run() {
             commands::sftp::sftp_download,
             commands::sftp::sftp_cancel_transfer,
             commands::sftp::sftp_close,
+            commands::local_pty::local_pty_spawn,
+            commands::local_pty::local_pty_send_input,
+            commands::local_pty::local_pty_resize,
+            commands::local_pty::local_pty_close,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -128,6 +133,10 @@ mod tests {
                 commands::sftp::sftp_download,
                 commands::sftp::sftp_cancel_transfer,
                 commands::sftp::sftp_close,
+                commands::local_pty::local_pty_spawn,
+                commands::local_pty::local_pty_send_input,
+                commands::local_pty::local_pty_resize,
+                commands::local_pty::local_pty_close,
             ])
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();

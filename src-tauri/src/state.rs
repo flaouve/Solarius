@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::error::SolariusError;
+use crate::local_pty::LocalPtyManager;
 use crate::security_key::SecurityKeyProvider;
 use crate::sftp::SftpManager;
 use crate::ssh::known_hosts::PendingHostKeyRegistry;
@@ -15,6 +16,7 @@ pub struct AppState {
     vault: Arc<VaultManager>,
     ssh: Arc<SshSessionManager>,
     sftp: Arc<SftpManager>,
+    local_pty: Arc<LocalPtyManager>,
 }
 
 impl AppState {
@@ -35,6 +37,7 @@ impl AppState {
             pending_host_keys.clone(),
         ));
         let sftp = Arc::new(SftpManager::new(Arc::clone(&vault), pending_host_keys));
+        let local_pty = Arc::new(LocalPtyManager::new());
 
         let weak_ssh = Arc::downgrade(&ssh);
         vault.register_lock_hook(move || {
@@ -56,11 +59,22 @@ impl AppState {
             }
         });
 
+        let weak_local_pty = Arc::downgrade(&local_pty);
+        vault.register_lock_hook(move || {
+            let weak = weak_local_pty.clone();
+            async move {
+                if let Some(manager) = weak.upgrade() {
+                    manager.close_all().await;
+                }
+            }
+        });
+
         Self {
             vault_path,
             vault,
             ssh,
             sftp,
+            local_pty,
         }
     }
 
@@ -82,6 +96,11 @@ impl AppState {
     /// Returns the shared [`SftpManager`].
     pub fn sftp(&self) -> &Arc<SftpManager> {
         &self.sftp
+    }
+
+    /// Returns the shared [`LocalPtyManager`].
+    pub fn local_pty(&self) -> &Arc<LocalPtyManager> {
+        &self.local_pty
     }
 
     /// Resolves the vault file path from an optional environment override or falls back
