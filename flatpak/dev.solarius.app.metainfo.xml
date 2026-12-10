@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.solarius.app</id>
+  <name>Solarius</name>
+  <summary>Local-first encrypted SSH, SFTP, and terminal workspace</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <description>
+    <p>
+      Solarius is a free, open-source, 100% local SSH/SFTP client and terminal workspace built with Rust and Tauri.
+      All hosts, passwords, SSH keys, and known hosts live inside a single portable Argon2id + AES-256-GCM encrypted
+      .solarius vault file with optional FIDO2/YubiKey hardware 2FA and SSH security key support.
+    </p>
+  </description>
+  <launchable type="desktop-id">dev.solarius.app.desktop</launchable>
+  <url type="homepage">https://github.com/flaouve/Solarius</url>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-12-10" />
+  </releases>
+</component>

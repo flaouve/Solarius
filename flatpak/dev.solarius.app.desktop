@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Solarius
+Comment=Local-first encrypted SSH, SFTP, and terminal workspace
+Exec=solarius
+Icon=dev.solarius.app
+Type=Application
+Categories=Network;System;TerminalEmulator;
+Keywords=ssh;sftp;terminal;vault;yubikey;fido2;
+Terminal=false
+StartupWMClass=solarius

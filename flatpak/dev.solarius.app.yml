@@ -1,0 +1,30 @@
+id: dev.solarius.app
+runtime: org.gnome.Platform
+runtime-version: "47"
+sdk: org.gnome.Sdk
+command: solarius
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=ssh-auth
+  - --device=dri
+  - --device=all
+modules:
+  - name: solarius
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 solarius /app/bin/solarius
+      - install -Dm644 dev.solarius.app.desktop /app/share/applications/dev.solarius.app.desktop
+      - install -Dm644 dev.solarius.app.metainfo.xml /app/share/metainfo/dev.solarius.app.metainfo.xml
+      - install -Dm644 icon.png /app/share/icons/hicolor/128x128/apps/dev.solarius.app.png
+    sources:
+      - type: file
+        path: solarius
+      - type: file
+        path: dev.solarius.app.desktop
+      - type: file
+        path: dev.solarius.app.metainfo.xml
+      - type: file
+        path: icon.png
