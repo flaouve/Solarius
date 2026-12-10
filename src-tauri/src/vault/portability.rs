@@ -238,6 +238,7 @@ mod tests {
                 },
                 notes: "from source".into(),
                 tags: vec![],
+                metrics_url: None,
             })
             .await
             .unwrap();
@@ -275,6 +276,7 @@ mod tests {
                 },
                 notes: "original".into(),
                 tags: vec![],
+                metrics_url: None,
             })
             .await
             .unwrap();
@@ -333,6 +335,7 @@ mod tests {
                 auth: HostAuthMethod::None,
                 notes: String::new(),
                 tags: vec![],
+                metrics_url: None,
             })
             .await
             .unwrap();
@@ -352,6 +355,7 @@ mod tests {
                 auth: HostAuthMethod::None,
                 notes: String::new(),
                 tags: vec![],
+                metrics_url: None,
             })
             .await
             .unwrap();
@@ -394,6 +398,7 @@ mod tests {
                 auth: HostAuthMethod::None,
                 notes: String::new(),
                 tags: vec![],
+                metrics_url: None,
             })
             .await
             .unwrap();
@@ -418,6 +423,7 @@ mod tests {
                 auth: HostAuthMethod::None,
                 notes: String::new(),
                 tags: vec![],
+                metrics_url: None,
             })
             .await
             .unwrap();
@@ -592,6 +598,7 @@ mod tests {
                 auth: HostAuthMethod::None,
                 notes: "backup".into(),
                 tags: vec!["prod".into()],
+                metrics_url: None,
             })
             .await
             .unwrap();

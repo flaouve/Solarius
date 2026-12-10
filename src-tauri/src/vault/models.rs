@@ -71,6 +71,9 @@ pub struct HostEntry {
     pub notes: String,
     /// Searchable tags.
     pub tags: Vec<String>,
+    /// Optional Prometheus exporter HTTP URL for live system metrics.
+    #[serde(default)]
+    pub metrics_url: Option<String>,
 }
 
 /// Authentication strategy for an SSH host entry.
@@ -223,6 +226,7 @@ mod tests {
             },
             notes: String::new(),
             tags: vec!["linux".into()],
+            metrics_url: None,
         };
         let key_host = HostEntry {
             id: Uuid::new_v4(),
@@ -234,6 +238,7 @@ mod tests {
             auth: HostAuthMethod::Key { key_id },
             notes: "primary db".into(),
             tags: vec![],
+            metrics_url: None,
         };
         let none_host = HostEntry {
             id: Uuid::new_v4(),
@@ -245,6 +250,7 @@ mod tests {
             auth: HostAuthMethod::None,
             notes: String::new(),
             tags: vec![],
+            metrics_url: None,
         };
         let private_key = SshKeyEntry {
             id: key_id,
@@ -327,5 +333,47 @@ mod tests {
         );
         assert_eq!(serde_json::to_string(&Language::En).unwrap(), "\"en\"");
         assert_eq!(serde_json::to_string(&Language::Tr).unwrap(), "\"tr\"");
+    }
+
+    #[test]
+    fn v1_host_entry_without_metrics_url_deserializes_to_none() {
+        let v1_json = r#"{
+            "id": "11111111-1111-4111-8111-111111111111",
+            "group_id": null,
+            "label": "legacy-host",
+            "hostname": "10.0.0.42",
+            "port": 22,
+            "username": "ubuntu",
+            "auth": { "type": "none" },
+            "notes": "v1 entry",
+            "tags": ["prod"]
+        }"#;
+        let entry: HostEntry = serde_json::from_str(v1_json).unwrap();
+        assert_eq!(entry.label, "legacy-host");
+        assert_eq!(entry.metrics_url, None);
+    }
+
+    #[test]
+    fn host_entry_metrics_url_roundtrips_and_zeroizes() {
+        let mut entry = HostEntry {
+            id: Uuid::new_v4(),
+            group_id: None,
+            label: "monitored-host".into(),
+            hostname: "10.0.0.50".into(),
+            port: 22,
+            username: "ops".into(),
+            auth: HostAuthMethod::None,
+            notes: String::new(),
+            tags: vec![],
+            metrics_url: Some("http://127.0.0.1:9100/metrics".into()),
+        };
+        let json = serde_json::to_string(&entry).unwrap();
+        let decoded: HostEntry = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            decoded.metrics_url.as_deref(),
+            Some("http://127.0.0.1:9100/metrics")
+        );
+        entry.zeroize();
+        assert!(entry.metrics_url.as_ref().is_none_or(|s| s.is_empty()));
     }
 }

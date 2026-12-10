@@ -52,6 +52,9 @@ pub struct HostSummary {
     pub notes: String,
     /// Searchable tags.
     pub tags: Vec<String>,
+    /// Optional Prometheus exporter HTTP URL for live system metrics.
+    #[serde(default)]
+    pub metrics_url: Option<String>,
 }
 
 impl From<&HostEntry> for HostSummary {
@@ -73,6 +76,7 @@ impl From<&HostEntry> for HostSummary {
             auth,
             notes: host.notes.clone(),
             tags: host.tags.clone(),
+            metrics_url: host.metrics_url.clone(),
         }
     }
 }
@@ -386,6 +390,7 @@ mod tests {
                 },
                 notes: String::new(),
                 tags: vec![],
+                metrics_url: Some("http://127.0.0.1:9100/metrics".into()),
             },
         )
         .await
@@ -393,6 +398,10 @@ mod tests {
         assert_eq!(
             saved_host.auth,
             HostAuthSummary::Password { has_password: true }
+        );
+        assert_eq!(
+            saved_host.metrics_url.as_deref(),
+            Some("http://127.0.0.1:9100/metrics")
         );
 
         let key_id = Uuid::new_v4();
@@ -422,6 +431,7 @@ mod tests {
             .expect("serialize hosts");
         assert!(!hosts_json.contains("super-secret-db-password"));
         assert!(hosts_json.contains("\"has_password\":true"));
+        assert!(hosts_json.contains("http://127.0.0.1:9100/metrics"));
 
         let keys_json =
             serde_json::to_string(&vault_list_keys(state).await.unwrap()).expect("serialize keys");
@@ -468,6 +478,7 @@ mod tests {
                 auth: HostAuthMethod::None,
                 notes: String::new(),
                 tags: vec![],
+                metrics_url: None,
             },
         )
         .await

@@ -653,6 +653,7 @@ mod tests {
                 auth,
                 notes: String::new(),
                 tags: Vec::new(),
+                metrics_url: None,
             })
             .await
             .expect("upsert host");
@@ -1148,6 +1149,7 @@ mod tests {
                 },
                 notes: String::new(),
                 tags: Vec::new(),
+                metrics_url: None,
             })
             .await
             .unwrap();
