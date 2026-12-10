@@ -4,34 +4,46 @@ import {
   FileArchive,
   KeyRound,
   Monitor,
-  Moon,
+  Pencil,
+  Plus,
   Shield,
-  Sun,
   Terminal,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatIpcError } from '../../lib/ipc';
+import { resolveThemeById } from '../../lib/themes/apply';
+import { BUILT_IN_THEMES } from '../../lib/themes/presets';
+import type { SolariusTheme } from '../../lib/themes/types';
 import type { SupportedLanguage } from '../../i18n';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useVaultStore } from '../../stores/vaultStore';
 import { PortabilityModal, type PortabilityModalMode } from '../vault/PortabilityModal';
 import { RecoveryKeyModal } from '../vault/RecoveryKeyModal';
+import { ThemeEditorModal } from './ThemeEditorModal';
 
 /** Settings view for theme, language, terminal font/size, auto-lock, and FIDO2 enrollment. */
 export function SettingsView() {
   const { t } = useTranslation();
 
   const theme = useSettingsStore((state) => state.theme);
+  const customThemes = useSettingsStore((state) => state.customThemes);
   const language = useSettingsStore((state) => state.language);
   const fontFamily = useSettingsStore((state) => state.fontFamily);
   const fontSize = useSettingsStore((state) => state.fontSize);
   const autoLockMinutes = useSettingsStore((state) => state.autoLockMinutes);
   const setTheme = useSettingsStore((state) => state.setTheme);
+  const addCustomTheme = useSettingsStore((state) => state.addCustomTheme);
+  const updateCustomTheme = useSettingsStore((state) => state.updateCustomTheme);
+  const deleteCustomTheme = useSettingsStore((state) => state.deleteCustomTheme);
   const setLanguage = useSettingsStore((state) => state.setLanguage);
   const setFontFamily = useSettingsStore((state) => state.setFontFamily);
   const setFontSize = useSettingsStore((state) => state.setFontSize);
   const setAutoLockMinutes = useSettingsStore((state) => state.setAutoLockMinutes);
+
+  const activeTheme = resolveThemeById(theme, customThemes);
+  const allThemes: readonly SolariusTheme[] = [...BUILT_IN_THEMES, ...customThemes];
 
   const status = useVaultStore((state) => state.status);
   const enrollFido2 = useVaultStore((state) => state.enrollFido2);
@@ -41,6 +53,10 @@ export function SettingsView() {
   const [enrollError, setEnrollError] = useState<string | null>(null);
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const [portabilityMode, setPortabilityMode] = useState<PortabilityModalMode | null>(null);
+  const [themeEditorState, setThemeEditorState] = useState<{
+    open: boolean;
+    initialTheme: SolariusTheme | null;
+  }>({ open: false, initialTheme: null });
 
   const fontFamilyId = useId();
   const fontSizeId = useId();
@@ -83,42 +99,112 @@ export function SettingsView() {
             <h2 className="text-sm font-semibold">{t('settings.appearance.title')}</h2>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-4">
             <div>
-              <span className="block text-xs font-medium mb-2 opacity-90">
-                {t('settings.appearance.theme')}
-              </span>
-              <div className="flex gap-2">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <span className="text-xs font-medium opacity-90">
+                  {t('settings.appearance.theme')}
+                </span>
                 <button
                   type="button"
-                  onClick={() => setTheme('dark')}
-                  aria-pressed={theme === 'dark'}
-                  className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
-                    theme === 'dark'
-                      ? 'border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--accent)]'
-                      : 'border-[var(--border-color)] hover:bg-[var(--bg-hover)]'
-                  }`}
+                  onClick={() =>
+                    setThemeEditorState({ open: true, initialTheme: activeTheme })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
                 >
-                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{t('settings.appearance.themeDark')}</span>
+                  <Plus className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                  <span>{t('settings.appearance.createCustomTheme')}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setTheme('light')}
-                  aria-pressed={theme === 'light'}
-                  className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
-                    theme === 'light'
-                      ? 'border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--accent)]'
-                      : 'border-[var(--border-color)] hover:bg-[var(--bg-hover)]'
-                  }`}
-                >
-                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{t('settings.appearance.themeLight')}</span>
-                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {allThemes.map((item) => {
+                  const isActive = activeTheme.id === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`group relative flex flex-col rounded-lg border transition-colors ${
+                        isActive
+                          ? 'border-[var(--accent)] bg-[var(--accent-muted)]'
+                          : 'border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setTheme(item.id)}
+                        aria-pressed={isActive}
+                        className="flex flex-col items-start gap-2 p-2.5 text-left cursor-pointer w-full"
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="text-xs font-medium truncate">
+                            {item.name}
+                          </span>
+                          <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide border border-[var(--border-color)] opacity-75">
+                            {item.isCustom
+                              ? t('settings.appearance.customBadge')
+                              : item.appearance === 'dark'
+                                ? t('settings.appearance.themeDark')
+                                : t('settings.appearance.themeLight')}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 w-full">
+                          <span
+                            className="h-4 w-4 rounded-sm border border-black/20"
+                            style={{ backgroundColor: item.ui.bgPrimary }}
+                            title="bgPrimary"
+                          />
+                          <span
+                            className="h-4 w-4 rounded-sm border border-black/20"
+                            style={{ backgroundColor: item.ui.sidebarBg }}
+                            title="sidebarBg"
+                          />
+                          <span
+                            className="h-4 w-4 rounded-sm border border-black/20"
+                            style={{ backgroundColor: item.ui.accent }}
+                            title="accent"
+                          />
+                          <span
+                            className="h-4 w-4 rounded-sm border border-black/20"
+                            style={{ backgroundColor: item.terminal.background }}
+                            title="terminal.background"
+                          />
+                          <span
+                            className="h-4 w-4 rounded-sm border border-black/20"
+                            style={{ backgroundColor: item.terminal.foreground }}
+                            title="terminal.foreground"
+                          />
+                        </div>
+                      </button>
+
+                      {item.isCustom && (
+                        <div className="flex items-center justify-end gap-1 border-t border-[var(--border-color)] px-2 py-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setThemeEditorState({ open: true, initialTheme: item })
+                            }
+                            aria-label={t('settings.appearance.editCustomTheme')}
+                            className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            <Pencil className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteCustomTheme(item.id)}
+                            aria-label={t('settings.appearance.deleteCustomTheme')}
+                            className="rounded p-1 text-[var(--text-secondary)] hover:bg-red-500/15 hover:text-red-400 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
-            <div>
+            <div className="max-w-xs">
               <span className="block text-xs font-medium mb-2 opacity-90">
                 {t('settings.appearance.language')}
               </span>
@@ -326,6 +412,22 @@ export function SettingsView() {
           key={portabilityMode}
           initialMode={portabilityMode}
           onClose={() => setPortabilityMode(null)}
+        />
+      )}
+
+      {themeEditorState.open && (
+        <ThemeEditorModal
+          initialTheme={themeEditorState.initialTheme}
+          onSave={(savedTheme) => {
+            if (themeEditorState.initialTheme?.isCustom) {
+              updateCustomTheme(savedTheme);
+              setTheme(savedTheme.id);
+            } else {
+              addCustomTheme(savedTheme);
+            }
+            setThemeEditorState({ open: false, initialTheme: null });
+          }}
+          onClose={() => setThemeEditorState({ open: false, initialTheme: null })}
         />
       )}
     </div>

@@ -1,9 +1,12 @@
 import { create } from 'zustand';
 import i18n, { SupportedLanguage } from '../i18n';
-import { applyTheme, ThemeMode } from '../lib/theme';
+import { applyTheme } from '../lib/theme';
+import { resolveThemeById, validateCustomTheme } from '../lib/themes/apply';
+import type { BuiltInThemeId, SolariusTheme } from '../lib/themes/types';
 
 export interface PersistedSettings {
-  theme: ThemeMode;
+  theme: BuiltInThemeId | string;
+  customThemes: SolariusTheme[];
   language: SupportedLanguage;
   fontFamily: string;
   fontSize: number;
@@ -11,7 +14,10 @@ export interface PersistedSettings {
 }
 
 export interface SettingsState extends PersistedSettings {
-  setTheme: (theme: ThemeMode) => void;
+  setTheme: (theme: BuiltInThemeId | string) => void;
+  addCustomTheme: (theme: SolariusTheme) => boolean;
+  updateCustomTheme: (theme: SolariusTheme) => boolean;
+  deleteCustomTheme: (themeId: string) => void;
   setLanguage: (language: SupportedLanguage) => void;
   setFontFamily: (fontFamily: string) => void;
   setFontSize: (fontSize: number) => void;
@@ -21,7 +27,8 @@ export interface SettingsState extends PersistedSettings {
 const STORAGE_KEY = 'solarius.settings';
 
 const DEFAULT_SETTINGS: PersistedSettings = {
-  theme: 'dark',
+  theme: 'catppuccin-mocha',
+  customThemes: [],
   language: 'en',
   fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
   fontSize: 14,
@@ -39,20 +46,46 @@ function getSafeLocalStorage(): Storage | null {
   return null;
 }
 
+function normalizeThemeId(rawTheme: unknown, customThemes: readonly SolariusTheme[]): string {
+  if (typeof rawTheme !== 'string' || rawTheme.trim().length === 0) {
+    return DEFAULT_SETTINGS.theme;
+  }
+  if (rawTheme === 'dark') {
+    return 'catppuccin-mocha';
+  }
+  if (rawTheme === 'light') {
+    return 'adwaita-light';
+  }
+  const resolved = resolveThemeById(rawTheme, customThemes);
+  return resolved.id === rawTheme ? rawTheme : DEFAULT_SETTINGS.theme;
+}
+
 function loadPersistedSettings(): PersistedSettings {
   const storage = getSafeLocalStorage();
   if (!storage) {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, customThemes: [] };
   }
 
   try {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) {
-      return { ...DEFAULT_SETTINGS };
+      return { ...DEFAULT_SETTINGS, customThemes: [] };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedSettings>;
+
+    const customThemes: SolariusTheme[] = [];
+    if (Array.isArray(parsed.customThemes)) {
+      for (const item of parsed.customThemes) {
+        const result = validateCustomTheme(item);
+        if (result.ok) {
+          customThemes.push({ ...result.theme, isCustom: true });
+        }
+      }
+    }
+
     return {
-      theme: parsed.theme === 'light' || parsed.theme === 'dark' ? parsed.theme : DEFAULT_SETTINGS.theme,
+      theme: normalizeThemeId(parsed.theme, customThemes),
+      customThemes,
       language: parsed.language === 'tr' || parsed.language === 'en' ? parsed.language : DEFAULT_SETTINGS.language,
       fontFamily:
         typeof parsed.fontFamily === 'string' && parsed.fontFamily.trim().length > 0
@@ -68,7 +101,7 @@ function loadPersistedSettings(): PersistedSettings {
           : DEFAULT_SETTINGS.autoLockMinutes,
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, customThemes: [] };
   }
 }
 
@@ -86,7 +119,7 @@ function savePersistedSettings(settings: PersistedSettings): void {
 
 function syncSideEffects(settings: PersistedSettings): void {
   if (typeof document !== 'undefined') {
-    applyTheme(settings.theme);
+    applyTheme(settings.theme, settings.customThemes);
   }
   if (i18n.language !== settings.language) {
     void i18n.changeLanguage(settings.language);
@@ -99,6 +132,7 @@ syncSideEffects(initialSettings);
 function pickPersisted(state: SettingsState): PersistedSettings {
   return {
     theme: state.theme,
+    customThemes: state.customThemes,
     language: state.language,
     fontFamily: state.fontFamily,
     fontSize: state.fontSize,
@@ -110,11 +144,55 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   ...initialSettings,
 
   setTheme: (theme) => {
-    set({ theme });
+    const customThemes = get().customThemes;
+    const resolved = resolveThemeById(theme, customThemes);
+    set({ theme: resolved.id });
     const next = pickPersisted(get());
     savePersistedSettings(next);
     if (typeof document !== 'undefined') {
-      applyTheme(theme);
+      applyTheme(resolved.id, customThemes);
+    }
+  },
+
+  addCustomTheme: (theme) => {
+    const result = validateCustomTheme({ ...theme, isCustom: true });
+    if (!result.ok) {
+      return false;
+    }
+    const validated: SolariusTheme = { ...result.theme, isCustom: true };
+    const existing = get().customThemes.filter((t) => t.id !== validated.id);
+    const customThemes = [...existing, validated];
+    set({ customThemes, theme: validated.id });
+    savePersistedSettings(pickPersisted(get()));
+    if (typeof document !== 'undefined') {
+      applyTheme(validated.id, customThemes);
+    }
+    return true;
+  },
+
+  updateCustomTheme: (theme) => {
+    const result = validateCustomTheme({ ...theme, isCustom: true });
+    if (!result.ok) {
+      return false;
+    }
+    const validated: SolariusTheme = { ...result.theme, isCustom: true };
+    const customThemes = get().customThemes.map((t) => (t.id === validated.id ? validated : t));
+    set({ customThemes });
+    savePersistedSettings(pickPersisted(get()));
+    if (typeof document !== 'undefined' && get().theme === validated.id) {
+      applyTheme(validated.id, customThemes);
+    }
+    return true;
+  },
+
+  deleteCustomTheme: (themeId) => {
+    const state = get();
+    const customThemes = state.customThemes.filter((t) => t.id !== themeId);
+    const nextTheme = state.theme === themeId ? DEFAULT_SETTINGS.theme : state.theme;
+    set({ customThemes, theme: nextTheme });
+    savePersistedSettings(pickPersisted(get()));
+    if (typeof document !== 'undefined') {
+      applyTheme(nextTheme, customThemes);
     }
   },
 

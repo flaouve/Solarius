@@ -2,27 +2,29 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { type IDisposable, type ITheme, Terminal } from '@xterm/xterm';
 import { ipc } from '../../lib/ipc';
-import type { ThemeMode } from '../../lib/theme';
+import { registerTerminalThemeUpdater, resolveThemeById } from '../../lib/themes/apply';
+import type { SolariusTheme, XtermColorPalette } from '../../lib/themes/types';
 import { useSettingsStore } from '../../stores/settingsStore';
 import type { HostKeyModalState } from './HostKeyModal';
 
-const DARK_XTERM_THEME: ITheme = {
-  background: '#0f1219',
-  foreground: '#e6edf7',
-  cursor: '#818cf8',
-  selectionBackground: 'rgba(99, 102, 241, 0.35)',
-};
-
-const LIGHT_XTERM_THEME: ITheme = {
-  background: '#ffffff',
-  foreground: '#0f172a',
-  cursor: '#4f46e5',
-  selectionBackground: 'rgba(79, 70, 229, 0.2)',
-};
-
-export function getXtermTheme(mode: ThemeMode): ITheme {
-  return mode === 'light' ? LIGHT_XTERM_THEME : DARK_XTERM_THEME;
+/** Resolves a theme ID (including legacy 'dark'/'light') to its xterm.js ITheme palette. */
+export function getXtermTheme(
+  themeId: string,
+  customThemes: readonly SolariusTheme[] = [],
+): ITheme {
+  return resolveThemeById(themeId, customThemes).terminal;
 }
+
+/** Updates `term.options.theme` on every live non-disposed terminal runtime without disconnecting. */
+export function applyThemeToAll(palette: XtermColorPalette): void {
+  for (const runtime of runtimeRegistry.values()) {
+    if (!runtime.disposed) {
+      runtime.term.options.theme = palette;
+    }
+  }
+}
+
+registerTerminalThemeUpdater(applyThemeToAll);
 
 export interface TerminalRuntime {
   paneId: string;
@@ -57,7 +59,7 @@ export function getOrCreateTerminalRuntime(paneId: string): TerminalRuntime {
     cursorBlink: true,
     fontFamily: initialSettings.fontFamily,
     fontSize: initialSettings.fontSize,
-    theme: getXtermTheme(initialSettings.theme),
+    theme: getXtermTheme(initialSettings.theme, initialSettings.customThemes),
     allowProposedApi: true,
   });
 

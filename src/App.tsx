@@ -10,6 +10,7 @@ import { useVaultStore } from './stores/vaultStore';
 export default function App() {
   const { t, i18n } = useTranslation();
   const theme = useSettingsStore((state) => state.theme);
+  const customThemes = useSettingsStore((state) => state.customThemes);
   const language = useSettingsStore((state) => state.language);
 
   const status = useVaultStore((state) => state.status);
@@ -34,8 +35,8 @@ export default function App() {
   );
 
   useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
+    applyTheme(theme, customThemes);
+  }, [theme, customThemes]);
 
   useEffect(() => {
     if (i18n.language !== language) {

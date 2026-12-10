@@ -224,7 +224,7 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
     if (!term) {
       return;
     }
-    term.options.theme = getXtermTheme(theme);
+    term.options.theme = getXtermTheme(theme, useSettingsStore.getState().customThemes);
     term.options.fontFamily = fontFamily;
     term.options.fontSize = fontSize;
     try {
