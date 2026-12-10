@@ -83,6 +83,10 @@ function createMockIpc(overrides: Partial<SolariusIpc> = {}): SolariusIpc {
     sftpDownload: vi.fn().mockResolvedValue('tr-2'),
     sftpCancelTransfer: vi.fn().mockResolvedValue(true),
     sftpClose: vi.fn().mockResolvedValue(undefined),
+    localPtySpawn: vi.fn().mockResolvedValue('local-1'),
+    localPtySendInput: vi.fn().mockResolvedValue(undefined),
+    localPtyResize: vi.fn().mockResolvedValue(undefined),
+    localPtyClose: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -925,8 +929,8 @@ describe('SftpBrowser', () => {
     fireEvent.click(within(sftpRegion).getByRole('button', { name: /upload/i }));
     await within(sftpRegion).findByText('keep-alive.bin');
 
-    // Switch sidebar tab to Hosts -> SFTP stays mounted (hidden), sftpClose NOT called
-    fireEvent.click(within(sidebar).getByRole('button', { name: /^hosts$/i }));
+    // Switch to Hosts via TitleBar -> SFTP stays mounted (hidden), sftpClose NOT called
+    fireEvent.click(screen.getByRole('button', { name: /^hosts$/i }));
     expect(sftpRegion).toHaveClass('hidden');
     expect(sftpClose).not.toHaveBeenCalled();
 

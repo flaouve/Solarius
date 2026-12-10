@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppShell } from './components/layout/AppShell';
+import { TitleBar } from './components/layout/TitleBar';
 import { VaultLockScreen } from './components/vault/VaultLockScreen';
 import { applyTheme } from './lib/theme';
 import { useSettingsStore } from './stores/settingsStore';
@@ -10,6 +11,7 @@ import { useVaultStore } from './stores/vaultStore';
 export default function App() {
   const { t, i18n } = useTranslation();
   const theme = useSettingsStore((state) => state.theme);
+  const customThemes = useSettingsStore((state) => state.customThemes);
   const language = useSettingsStore((state) => state.language);
 
   const status = useVaultStore((state) => state.status);
@@ -34,8 +36,8 @@ export default function App() {
   );
 
   useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
+    applyTheme(theme, customThemes);
+  }, [theme, customThemes]);
 
   useEffect(() => {
     if (i18n.language !== language) {
@@ -53,35 +55,41 @@ export default function App() {
   }, [initializeVault]);
 
   if (status === null) {
-    if (error) {
-      return (
-        <main className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-primary)] text-[var(--text-primary)]">
-          <div
-            role="alert"
-            className="w-full max-w-md rounded-xl border border-red-500/30 bg-[var(--bg-secondary)] p-6 text-center shadow-lg"
-          >
-            <p className="text-sm text-red-400">{error}</p>
-            <button
-              type="button"
-              onClick={() => void initializeVault()}
-              className="mt-4 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer"
-            >
-              {t('common.retry')}
-            </button>
-          </div>
-        </main>
-      );
-    }
-
     return (
-      <main className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg-primary)] text-[var(--text-primary)]">
-        <p className="text-sm opacity-75">{t('vault.loading')}</p>
-      </main>
+      <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)]">
+        <TitleBar title={t('app.name')} locked />
+        <main className="flex min-h-0 flex-1 items-center justify-center p-6">
+          {error ? (
+            <div
+              role="alert"
+              className="w-full max-w-md rounded-xl border border-red-500/30 bg-[var(--bg-secondary)] p-6 text-center shadow-lg"
+            >
+              <p className="text-sm text-red-400">{error}</p>
+              <button
+                type="button"
+                onClick={() => void initializeVault()}
+                className="mt-4 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+              >
+                {t('common.retry')}
+              </button>
+            </div>
+          ) : (
+            <p className="text-sm opacity-75">{t('vault.loading')}</p>
+          )}
+        </main>
+      </div>
     );
   }
 
   if (!status.exists || !status.unlocked) {
-    return <VaultLockScreen />;
+    return (
+      <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)]">
+        <TitleBar title={t('app.name')} locked />
+        <div className="min-h-0 flex-1 overflow-auto">
+          <VaultLockScreen />
+        </div>
+      </div>
+    );
   }
 
   return <AppShell />;

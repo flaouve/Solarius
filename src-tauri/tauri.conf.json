@@ -13,8 +13,11 @@
     "windows": [
       {
         "title": "Solarius",
-        "width": 1024,
-        "height": 720
+        "width": 1200,
+        "height": 780,
+        "minWidth": 820,
+        "minHeight": 540,
+        "decorations": false
       }
     ],
     "security": {

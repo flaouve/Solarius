@@ -151,6 +151,10 @@ function createMockIpc(overrides: Partial<SolariusIpc> = {}): SolariusIpc {
     sftpDownload: vi.fn(),
     sftpCancelTransfer: vi.fn().mockResolvedValue(false),
     sftpClose: vi.fn().mockResolvedValue(undefined),
+    localPtySpawn: vi.fn().mockResolvedValue('local-1'),
+    localPtySendInput: vi.fn().mockResolvedValue(undefined),
+    localPtyResize: vi.fn().mockResolvedValue(undefined),
+    localPtyClose: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -447,5 +451,61 @@ describe('TerminalPane', () => {
     });
     expect(sshAcceptHostKey).toHaveBeenCalledWith('req-pending', false);
     expect(term.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('spawns local PTY when paneKind is local, forwards input via localPtySendInput, and preserves session on theme change', async () => {
+    let capturedOnEvent: ((event: TerminalEvent) => void) | undefined;
+    const localPtySpawn = vi.fn().mockImplementation(async (_cols, _rows, onEvent) => {
+      capturedOnEvent = onEvent;
+      return 'local-sess-1';
+    });
+    const localPtySendInput = vi.fn().mockResolvedValue(undefined);
+    const localPtyClose = vi.fn().mockResolvedValue(undefined);
+    const sshConnect = vi.fn();
+
+    setIpcClient(
+      createMockIpc({
+        localPtySpawn,
+        localPtySendInput,
+        localPtyClose,
+        sshConnect,
+      }),
+    );
+
+    const tabId = useWorkspaceStore.getState().openLocalTab('Local Terminal');
+    const tab = useWorkspaceStore.getState().tabs.find((t) => t.tabId === tabId)!;
+    const leaf = tab.root as SplitLeaf;
+
+    render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+
+    await waitFor(() => {
+      expect(localPtySpawn).toHaveBeenCalledTimes(1);
+    });
+    expect(sshConnect).not.toHaveBeenCalled();
+
+    const term = mockTerminalInstances[0];
+    const onDataCb = term.onData.mock.calls[0]?.[0] as ((data: string) => void) | undefined;
+    expect(onDataCb).toBeDefined();
+
+    act(() => {
+      onDataCb?.('ls\n');
+    });
+    expect(localPtySendInput).toHaveBeenCalledWith('local-sess-1', [108, 115, 10]);
+
+    act(() => {
+      capturedOnEvent?.({ event: 'data', data: [111, 107] });
+    });
+    expect(term.write).toHaveBeenCalledWith(new Uint8Array([111, 107]));
+
+    // Changing theme updates xterm options without reconnecting or closing the active session
+    act(() => {
+      useSettingsStore.getState().setTheme('ayu-dark');
+    });
+
+    await waitFor(() => {
+      expect(term.options.theme).toMatchObject({ background: '#0b0e14' });
+    });
+    expect(localPtySpawn).toHaveBeenCalledTimes(1);
+    expect(localPtyClose).not.toHaveBeenCalled();
   });
 });

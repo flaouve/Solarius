@@ -4,10 +4,15 @@ import { setIpcClient } from '../lib/ipc';
 
 describe('workspaceStore', () => {
   const disconnectMock = vi.fn().mockResolvedValue(undefined);
+  const localPtyCloseMock = vi.fn().mockResolvedValue(undefined);
 
   beforeEach(() => {
     disconnectMock.mockClear();
-    setIpcClient({ sshDisconnect: disconnectMock } as never);
+    localPtyCloseMock.mockClear();
+    setIpcClient({
+      sshDisconnect: disconnectMock,
+      localPtyClose: localPtyCloseMock,
+    } as never);
     useWorkspaceStore.setState({ tabs: [], activeTabId: null });
   });
 
@@ -53,5 +58,28 @@ describe('workspaceStore', () => {
     const paneId = (useWorkspaceStore.getState().tabs[0].root as { paneId: string }).paneId;
     expect(store.tryBeginConnect(paneId)).toBe(true);
     expect(store.tryBeginConnect(paneId)).toBe(false);
+  });
+
+  it('openLocalTab + splitPaneLocal + closeTab invokes localPtyClose for every local leaf pane', async () => {
+    const store = useWorkspaceStore.getState();
+    const tabId = store.openLocalTab('Local Terminal');
+    const root = useWorkspaceStore.getState().tabs[0].root;
+    expect(root.type).toBe('leaf');
+    const firstPaneId = root.type === 'leaf' ? root.paneId : '';
+    if (root.type === 'leaf') {
+      expect(root.paneKind).toBe('local');
+      expect(root.hostId).toBeUndefined();
+    }
+    store.setPaneSession(firstPaneId, 'local-sess-1');
+
+    const secondPaneId = store.splitPaneLocal(firstPaneId, 'horizontal');
+    expect(secondPaneId).toBeTruthy();
+    store.setPaneSession(secondPaneId!, 'local-sess-2');
+
+    await store.closeTab(tabId);
+    expect(localPtyCloseMock).toHaveBeenCalledWith('local-sess-1');
+    expect(localPtyCloseMock).toHaveBeenCalledWith('local-sess-2');
+    expect(disconnectMock).not.toHaveBeenCalled();
+    expect(useWorkspaceStore.getState().tabs).toHaveLength(0);
   });
 });
