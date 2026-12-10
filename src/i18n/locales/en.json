@@ -301,6 +301,23 @@
       "autoCloseOnExit": "Auto-close pane on shell exit",
       "autoCloseOnExitHint": "Automatically close terminal panes when the shell exits cleanly (exit / Ctrl+D)."
     },
+    "shortcuts": {
+      "title": "Keyboard Shortcuts",
+      "subtitle": "Click any shortcut to record a new key combination. Press Escape to cancel.",
+      "resetButton": "Reset to Defaults",
+      "pressKeys": "Press keys...",
+      "actions": {
+        "newLocalTab": "New Local Terminal Tab",
+        "closeActivePane": "Close Active Pane",
+        "copy": "Copy (or SIGINT if no selection)",
+        "paste": "Paste",
+        "splitHorizontal": "Split Pane Horizontally",
+        "splitVertical": "Split Pane Vertically",
+        "nextTab": "Next Tab",
+        "prevTab": "Previous Tab",
+        "toggleSidebar": "Toggle Sidebar"
+      }
+    },
     "security": {
       "title": "Vault & Security",
       "autoLockMinutes": "Auto-lock Timeout (minutes)",

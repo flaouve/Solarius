@@ -2,6 +2,11 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { type IDisposable, type ITheme, Terminal } from '@xterm/xterm';
 import { ipc } from '../../lib/ipc';
+import {
+  executeShortcutAction,
+  matchesShortcut,
+  type ShortcutAction,
+} from '../../lib/keybindings';
 import { registerTerminalThemeUpdater, resolveThemeById } from '../../lib/themes/apply';
 import type { SolariusTheme, XtermColorPalette } from '../../lib/themes/types';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -112,6 +117,65 @@ export function getOrCreateTerminalRuntime(
       void ipc.sshSendInput(activeSessionId, bytes).catch(() => {});
     }
   });
+
+  const DISPATCHED_TERMINAL_ACTIONS: readonly ShortcutAction[] = [
+    'newLocalTab',
+    'closeActivePane',
+    'splitHorizontal',
+    'splitVertical',
+    'nextTab',
+    'prevTab',
+    'toggleSidebar',
+  ];
+
+  if (typeof term.attachCustomKeyEventHandler === 'function') {
+    term.attachCustomKeyEventHandler((e: KeyboardEvent) => {
+      if (e.type !== 'keydown') {
+        return true;
+      }
+
+      const keybindings = useSettingsStore.getState().keybindings;
+
+      if (matchesShortcut(e, keybindings.copy)) {
+        if (term.hasSelection()) {
+          const selection = term.getSelection();
+          if (selection && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(selection).catch(() => {});
+          }
+          e.preventDefault();
+          return false;
+        }
+        // No selection: let xterm handle it normally (e.g. Ctrl+C sends SIGINT \x03).
+        return true;
+      }
+
+      if (matchesShortcut(e, keybindings.paste)) {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+          void navigator.clipboard
+            .readText()
+            .then((text) => {
+              if (text && !runtime.disposed) {
+                term.paste(text);
+              }
+            })
+            .catch(() => {});
+        }
+        e.preventDefault();
+        return false;
+      }
+
+      for (const action of DISPATCHED_TERMINAL_ACTIONS) {
+        if (matchesShortcut(e, keybindings[action])) {
+          e.preventDefault();
+          e.stopPropagation();
+          executeShortcutAction(action);
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }
 
   const runtime: TerminalRuntime = {
     paneId,

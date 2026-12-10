@@ -1,6 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import {
+  executeShortcutAction,
+  matchesShortcut,
+  registerShortcutExecutor,
+  type ShortcutAction,
+} from '../../lib/keybindings';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { useVaultStore } from '../../stores/vaultStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { HostList } from '../hosts/HostList';
@@ -38,6 +45,83 @@ export function AppShell() {
     openLocalTab(t('sidebar.localTerminal', { defaultValue: 'Local Terminal' }));
     setActiveSection('terminal');
   }
+
+  useEffect(() => {
+    const GLOBAL_ACTIONS: readonly ShortcutAction[] = [
+      'newLocalTab',
+      'closeActivePane',
+      'splitHorizontal',
+      'splitVertical',
+      'nextTab',
+      'prevTab',
+      'toggleSidebar',
+    ];
+
+    const unregister = registerShortcutExecutor((action) => {
+      const ws = useWorkspaceStore.getState();
+      const activeTab = ws.tabs.find((tab) => tab.tabId === ws.activeTabId);
+
+      switch (action) {
+        case 'newLocalTab':
+          ws.openLocalTab(t('sidebar.localTerminal', { defaultValue: 'Local Terminal' }));
+          setActiveSection('terminal');
+          break;
+        case 'closeActivePane':
+          if (activeTab) {
+            void ws.closePane(activeTab.tabId, activeTab.activePaneId);
+          }
+          break;
+        case 'splitHorizontal':
+          if (activeTab) {
+            ws.splitPane(activeTab.activePaneId, 'horizontal');
+          }
+          break;
+        case 'splitVertical':
+          if (activeTab) {
+            ws.splitPane(activeTab.activePaneId, 'vertical');
+          }
+          break;
+        case 'nextTab':
+          ws.cycleTab(1);
+          break;
+        case 'prevTab':
+          ws.cycleTab(-1);
+          break;
+        case 'toggleSidebar':
+          setSidebarOpen((prev) => !prev);
+          break;
+        default:
+          break;
+      }
+    });
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) {
+        return;
+      }
+      if (
+        e.target instanceof Element &&
+        (e.target.closest('.xterm') || e.target.closest('[data-shortcut-recorder="true"]'))
+      ) {
+        return;
+      }
+
+      const keybindings = useSettingsStore.getState().keybindings;
+      for (const action of GLOBAL_ACTIONS) {
+        if (matchesShortcut(e, keybindings[action])) {
+          e.preventDefault();
+          executeShortcutAction(action);
+          return;
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+      unregister();
+    };
+  }, [t]);
 
   async function handleLockVault() {
     try {

@@ -21,6 +21,7 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { useVaultStore } from '../../stores/vaultStore';
 import { PortabilityModal, type PortabilityModalMode } from '../vault/PortabilityModal';
 import { RecoveryKeyModal } from '../vault/RecoveryKeyModal';
+import { ShortcutsSection } from './ShortcutsSection';
 import { ThemeEditorModal } from './ThemeEditorModal';
 
 /** Settings view for theme, language, terminal font/size, auto-lock, and FIDO2 enrollment. */
@@ -374,6 +375,8 @@ export function SettingsView() {
             />
           </div>
         </section>
+
+        <ShortcutsSection />
 
         <section className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-5 space-y-5">
           <div className="flex items-center gap-2">

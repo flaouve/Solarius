@@ -46,6 +46,7 @@ export interface WorkspaceState {
   openTab: (hostId: string, title?: string) => string;
   openLocalTab: (title?: string) => string;
   setActiveTab: (tabId: string) => void;
+  cycleTab: (delta: 1 | -1) => void;
   setActivePane: (tabId: string, paneId: string) => void;
   splitPane: (paneId: string, direction: SplitDirection, hostId?: string) => string | null;
   splitPaneLocal: (paneId: string, direction: SplitDirection) => string | null;
@@ -241,6 +242,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         return state;
       }
       return { activeTabId: tabId };
+    });
+  },
+
+  cycleTab: (delta) => {
+    set((state) => {
+      if (state.tabs.length <= 1) {
+        return state;
+      }
+      const currentIndex = state.tabs.findIndex((t) => t.tabId === state.activeTabId);
+      if (currentIndex === -1) {
+        return { activeTabId: state.tabs[0].tabId };
+      }
+      const nextIndex = (currentIndex + delta + state.tabs.length) % state.tabs.length;
+      return { activeTabId: state.tabs[nextIndex].tabId };
     });
   },
 

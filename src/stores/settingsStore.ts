@@ -1,5 +1,10 @@
 import { create } from 'zustand';
 import i18n, { SupportedLanguage } from '../i18n';
+import {
+  DEFAULT_KEYBINDINGS,
+  SHORTCUT_ACTIONS,
+  type ShortcutAction,
+} from '../lib/keybindings';
 import { applyTheme } from '../lib/theme';
 import { resolveThemeById, validateCustomTheme } from '../lib/themes/apply';
 import type { BuiltInThemeId, SolariusTheme } from '../lib/themes/types';
@@ -12,6 +17,7 @@ export interface PersistedSettings {
   fontSize: number;
   autoLockMinutes: number;
   autoCloseOnExit: boolean;
+  keybindings: Record<ShortcutAction, string>;
 }
 
 export interface SettingsState extends PersistedSettings {
@@ -24,6 +30,8 @@ export interface SettingsState extends PersistedSettings {
   setFontSize: (fontSize: number) => void;
   setAutoLockMinutes: (minutes: number) => void;
   setAutoCloseOnExit: (autoCloseOnExit: boolean) => void;
+  setKeybinding: (action: ShortcutAction, combo: string) => void;
+  resetKeybindings: () => void;
 }
 
 const STORAGE_KEY = 'solarius.settings';
@@ -36,6 +44,7 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   fontSize: 14,
   autoLockMinutes: 15,
   autoCloseOnExit: true,
+  keybindings: { ...DEFAULT_KEYBINDINGS },
 };
 
 function getSafeLocalStorage(): Storage | null {
@@ -63,16 +72,31 @@ function normalizeThemeId(rawTheme: unknown, customThemes: readonly SolariusThem
   return resolved.id === rawTheme ? rawTheme : DEFAULT_SETTINGS.theme;
 }
 
+function normalizeKeybindings(raw: unknown): Record<ShortcutAction, string> {
+  const result: Record<ShortcutAction, string> = { ...DEFAULT_KEYBINDINGS };
+  if (!raw || typeof raw !== 'object') {
+    return result;
+  }
+  const record = raw as Record<string, unknown>;
+  for (const action of SHORTCUT_ACTIONS) {
+    const val = record[action];
+    if (typeof val === 'string' && val.trim().length > 0) {
+      result[action] = val.trim();
+    }
+  }
+  return result;
+}
+
 function loadPersistedSettings(): PersistedSettings {
   const storage = getSafeLocalStorage();
   if (!storage) {
-    return { ...DEFAULT_SETTINGS, customThemes: [] };
+    return { ...DEFAULT_SETTINGS, customThemes: [], keybindings: { ...DEFAULT_KEYBINDINGS } };
   }
 
   try {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) {
-      return { ...DEFAULT_SETTINGS, customThemes: [] };
+      return { ...DEFAULT_SETTINGS, customThemes: [], keybindings: { ...DEFAULT_KEYBINDINGS } };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedSettings>;
 
@@ -106,9 +130,10 @@ function loadPersistedSettings(): PersistedSettings {
         typeof parsed.autoCloseOnExit === 'boolean'
           ? parsed.autoCloseOnExit
           : DEFAULT_SETTINGS.autoCloseOnExit,
+      keybindings: normalizeKeybindings(parsed.keybindings),
     };
   } catch {
-    return { ...DEFAULT_SETTINGS, customThemes: [] };
+    return { ...DEFAULT_SETTINGS, customThemes: [], keybindings: { ...DEFAULT_KEYBINDINGS } };
   }
 }
 
@@ -145,6 +170,7 @@ function pickPersisted(state: SettingsState): PersistedSettings {
     fontSize: state.fontSize,
     autoLockMinutes: state.autoLockMinutes,
     autoCloseOnExit: state.autoCloseOnExit,
+    keybindings: state.keybindings,
   };
 }
 
@@ -231,6 +257,25 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   setAutoCloseOnExit: (autoCloseOnExit) => {
     set({ autoCloseOnExit });
+    savePersistedSettings(pickPersisted(get()));
+  },
+
+  setKeybinding: (action, combo) => {
+    const trimmed = combo.trim();
+    if (!trimmed) {
+      return;
+    }
+    set((state) => ({
+      keybindings: {
+        ...state.keybindings,
+        [action]: trimmed,
+      },
+    }));
+    savePersistedSettings(pickPersisted(get()));
+  },
+
+  resetKeybindings: () => {
+    set({ keybindings: { ...DEFAULT_KEYBINDINGS } });
     savePersistedSettings(pickPersisted(get()));
   },
 }));

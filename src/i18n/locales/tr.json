@@ -301,6 +301,23 @@
       "autoCloseOnExit": "Kabuk çıkışında bölmeyi otomatik kapat",
       "autoCloseOnExitHint": "Kabuk temiz bir şekilde sonlandığında (exit / Ctrl+D) terminal bölmelerini otomatik olarak kapat."
     },
+    "shortcuts": {
+      "title": "Klavye Kısayolları",
+      "subtitle": "Yeni bir tuş kombinasyonu kaydetmek için herhangi bir kısayola tıklayın. İptal etmek için Escape tuşuna basın.",
+      "resetButton": "Varsayılanlara Sıfırla",
+      "pressKeys": "Tuşlara basın...",
+      "actions": {
+        "newLocalTab": "Yeni Yerel Terminal Sekmesi",
+        "closeActivePane": "Etkin Bölmeyi Kapat",
+        "copy": "Kopyala (seçim yoksa SIGINT)",
+        "paste": "Yapıştır",
+        "splitHorizontal": "Bölmeyi Yatay Böl",
+        "splitVertical": "Bölmeyi Dikey Böl",
+        "nextTab": "Sonraki Sekme",
+        "prevTab": "Önceki Sekme",
+        "toggleSidebar": "Kenar Çubuğunu Aç/Kapat"
+      }
+    },
     "security": {
       "title": "Kasa ve Güvenlik",
       "autoLockMinutes": "Otomatik Kilitleme Süresi (dakika)",
