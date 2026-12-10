@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Squircle background gradient (Catppuccin Mocha slate) -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2a2d42"/>
+      <stop offset="55%" stop-color="#1c1e2e"/>
+      <stop offset="100%" stop-color="#141521"/>
+    </linearGradient>
+
+    <!-- Subtle top-left rim highlight -->
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>
+      <stop offset="50%" stop-color="#89b4fa" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+
+    <!-- Solar amber crescent gradient -->
+    <linearGradient id="solarGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ea580c"/>
+      <stop offset="45%" stop-color="#f59e0b"/>
+      <stop offset="80%" stop-color="#fcd34d"/>
+      <stop offset="100%" stop-color="#fef08a"/>
+    </linearGradient>
+
+    <!-- Electric indigo terminal prompt gradient -->
+    <linearGradient id="promptGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c7d2fe"/>
+      <stop offset="45%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+
+    <!-- Soft ambient glow for solar crescent -->
+    <filter id="solarGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="10" result="blur"/>
+      <feColorMatrix in="blur" type="matrix"
+        values="1 0 0 0 0.25
+                0 0.7 0 0 0.1
+                0 0 0.2 0 0
+                0 0 0 0.55 0" result="coloredBlur"/>
+      <feMerge>
+        <feMergeNode in="coloredBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Soft glow for >_ terminal prompt -->
+    <filter id="promptGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feColorMatrix in="blur" type="matrix"
+        values="0.3 0 0 0 0.15
+                0 0.4 0 0 0.2
+                0 0 1 0 0.35
+                0 0 0 0.6 0" result="coloredBlur"/>
+      <feMerge>
+        <feMergeNode in="coloredBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Outer rounded squircle -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bgGrad)" stroke="url(#rimGrad)" stroke-width="4"/>
+  <!-- Inner subtle bevel line -->
+  <rect x="34" y="34" width="444" height="444" rx="98" fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1.5"/>
+
+  <!-- Solar crescent arc sweeping around the terminal prompt -->
+  <g filter="url(#solarGlow)">
+    <path
+      d="M 278 398
+         A 146 146 0 1 1 384 218
+         A 134 134 0 1 0 278 398 Z"
+      fill="url(#solarGrad)"/>
+    <!-- Crisp highlight edge along the inner arc -->
+    <path
+      d="M 136 332 A 138 138 0 0 1 334 142"
+      fill="none"
+      stroke="#fef9c3"
+      stroke-opacity="0.55"
+      stroke-width="3"
+      stroke-linecap="round"/>
+    <!-- 4-point solar star glint at the upper-right tip -->
+    <path
+      d="M 358 112
+         L 369 156
+         L 413 167
+         L 369 178
+         L 358 222
+         L 347 178
+         L 303 167
+         L 347 156 Z"
+      fill="url(#solarGrad)"/>
+    <circle cx="358" cy="167" r="7" fill="#fef9c3" opacity="0.9"/>
+  </g>
+
+  <!-- Electric indigo ">_" terminal prompt -->
+  <g filter="url(#promptGlow)">
+    <!-- Chevron ">" -->
+    <path
+      d="M 192 204 L 258 256 L 192 308"
+      fill="none"
+      stroke="url(#promptGrad)"
+      stroke-width="26"
+      stroke-linecap="round"
+      stroke-linejoin="round"/>
+    <!-- Underscore "_" -->
+    <rect
+      x="266"
+      y="296"
+      width="74"
+      height="22"
+      rx="6"
+      fill="url(#promptGrad)"/>
+  </g>
+</svg>

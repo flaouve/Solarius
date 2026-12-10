@@ -74,7 +74,7 @@ jobs:
           mkdir -p release-assets
           cp src-tauri/target/release/solarius release-assets/solarius
           find src-tauri/target/release/bundle -type f \
-            \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) \
+            \( -name '*.deb' -o -name '*.rpm' -o -name 'Solarius*.AppImage' \) \
             -exec cp -t release-assets {} +
           ls -lh release-assets
 
@@ -107,6 +107,8 @@ jobs:
         run: |
           cp downloaded-bundles/solarius flatpak/solarius
           chmod 755 flatpak/solarius
+          cp src-tauri/icons/solarius.svg flatpak/solarius.svg
+          cp src-tauri/icons/128x128.png flatpak/128x128.png
           cp src-tauri/icons/icon.png flatpak/icon.png
 
       - name: Install flatpak & flatpak-builder

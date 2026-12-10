@@ -18,7 +18,9 @@ modules:
       - install -Dm755 solarius /app/bin/solarius
       - install -Dm644 dev.solarius.app.desktop /app/share/applications/dev.solarius.app.desktop
       - install -Dm644 dev.solarius.app.metainfo.xml /app/share/metainfo/dev.solarius.app.metainfo.xml
-      - install -Dm644 icon.png /app/share/icons/hicolor/128x128/apps/dev.solarius.app.png
+      - install -Dm644 solarius.svg /app/share/icons/hicolor/scalable/apps/dev.solarius.app.svg
+      - install -Dm644 128x128.png /app/share/icons/hicolor/128x128/apps/dev.solarius.app.png
+      - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/dev.solarius.app.png
     sources:
       - type: file
         path: solarius
@@ -26,5 +28,9 @@ modules:
         path: dev.solarius.app.desktop
       - type: file
         path: dev.solarius.app.metainfo.xml
+      - type: file
+        path: solarius.svg
+      - type: file
+        path: 128x128.png
       - type: file
         path: icon.png
