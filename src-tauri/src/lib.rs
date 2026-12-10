@@ -30,6 +30,7 @@ fn resolve_vault_path_from_env(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
             let env_override = std::env::var_os("SOLARIUS_VAULT_PATH");
@@ -66,6 +67,16 @@ pub fn run() {
             commands::ssh::ssh_resize,
             commands::ssh::ssh_disconnect,
             commands::ssh::ssh_accept_host_key,
+            commands::sftp::sftp_open,
+            commands::sftp::sftp_list_dir,
+            commands::sftp::sftp_mkdir,
+            commands::sftp::sftp_rename,
+            commands::sftp::sftp_delete,
+            commands::sftp::sftp_chmod,
+            commands::sftp::sftp_upload,
+            commands::sftp::sftp_download,
+            commands::sftp::sftp_cancel_transfer,
+            commands::sftp::sftp_close,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -81,6 +92,7 @@ mod tests {
     #[test]
     fn app_info_command_returns_package_metadata() {
         let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_dialog::init())
             .manage(AppState::new(PathBuf::from("/tmp/test.solarius")))
             .invoke_handler(tauri::generate_handler![
                 commands::app::app_info,
@@ -106,6 +118,16 @@ mod tests {
                 commands::ssh::ssh_resize,
                 commands::ssh::ssh_disconnect,
                 commands::ssh::ssh_accept_host_key,
+                commands::sftp::sftp_open,
+                commands::sftp::sftp_list_dir,
+                commands::sftp::sftp_mkdir,
+                commands::sftp::sftp_rename,
+                commands::sftp::sftp_delete,
+                commands::sftp::sftp_chmod,
+                commands::sftp::sftp_upload,
+                commands::sftp::sftp_download,
+                commands::sftp::sftp_cancel_transfer,
+                commands::sftp::sftp_close,
             ])
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();

@@ -1,5 +1,8 @@
 #[cfg(test)]
 pub mod test_server;
+pub mod transfer;
+
+pub use transfer::{TransferDirection, TransferProgress, TransferProgressSink};
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -63,6 +66,7 @@ impl From<mpsc::UnboundedSender<HostKeyPromptPayload>> for HostKeyPromptSink {
 struct SftpSessionHandle {
     sftp: Arc<SftpSession>,
     ssh_handle: Arc<client::Handle<SftpClientHandler>>,
+    cancel: CancellationToken,
 }
 
 struct LockGeneration {
@@ -75,6 +79,7 @@ pub struct SftpManager {
     vault: Arc<VaultManager>,
     pending_host_keys: PendingHostKeyRegistry,
     sessions: Arc<RwLock<HashMap<Uuid, SftpSessionHandle>>>,
+    transfers: Arc<Mutex<HashMap<Uuid, transfer::ActiveTransfer>>>,
     lock_state: Mutex<LockGeneration>,
 }
 
@@ -91,6 +96,7 @@ impl SftpManager {
             vault,
             pending_host_keys,
             sessions: Arc::new(RwLock::new(HashMap::new())),
+            transfers: Arc::new(Mutex::new(HashMap::new())),
             lock_state: Mutex::new(LockGeneration {
                 epoch: 0,
                 token: CancellationToken::new(),
@@ -229,6 +235,7 @@ impl SftpManager {
         let session_handle = SftpSessionHandle {
             sftp: Arc::new(sftp),
             ssh_handle: Arc::new(handle),
+            cancel: lock_cancel.child_token(),
         };
 
         {
@@ -246,11 +253,41 @@ impl SftpManager {
     }
 
     async fn get_sftp(&self, sftp_id: Uuid) -> Result<Arc<SftpSession>, SolariusError> {
+        let (sftp, _) = self.get_sftp_with_cancel(sftp_id).await?;
+        Ok(sftp)
+    }
+
+    async fn get_sftp_with_cancel(
+        &self,
+        sftp_id: Uuid,
+    ) -> Result<(Arc<SftpSession>, CancellationToken), SolariusError> {
         let guard = self.sessions.read().await;
         guard
             .get(&sftp_id)
-            .map(|entry| Arc::clone(&entry.sftp))
+            .map(|entry| (Arc::clone(&entry.sftp), entry.cancel.clone()))
             .ok_or(SolariusError::SessionNotFound(sftp_id))
+    }
+
+    fn cancel_session_transfers(&self, sftp_id: Uuid) {
+        let guard = self
+            .transfers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for transfer in guard.values() {
+            if transfer.sftp_id == sftp_id {
+                transfer.cancel.cancel();
+            }
+        }
+    }
+
+    fn cancel_all_transfers(&self) {
+        let guard = self
+            .transfers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for transfer in guard.values() {
+            transfer.cancel.cancel();
+        }
     }
 
     /// Lists directory entries at `path`, normalizing paths and filtering `.` and `..`.
@@ -375,6 +412,8 @@ impl SftpManager {
         }
         .ok_or(SolariusError::SessionNotFound(sftp_id))?;
 
+        session.cancel.cancel();
+        self.cancel_session_transfers(sftp_id);
         close_session_handle(session).await;
         Ok(())
     }
@@ -391,12 +430,14 @@ impl SftpManager {
             guard.token = CancellationToken::new();
         }
         self.pending_host_keys.cancel_all();
+        self.cancel_all_transfers();
 
         let handles: Vec<SftpSessionHandle> = {
             let mut guard = self.sessions.write().await;
             guard.drain().map(|(_, handle)| handle).collect()
         };
         for handle in handles {
+            handle.cancel.cancel();
             close_session_handle(handle).await;
         }
     }
