@@ -147,6 +147,34 @@ describe('keybindings engine', () => {
     expect(writeText).toHaveBeenCalledWith('selected-text');
   });
 
+  it('does not pass default Ctrl+Shift+C through to xterm as SIGINT when no text is selected', () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText, readText: vi.fn().mockResolvedValue('pasted') },
+      configurable: true,
+    });
+
+    // Default copy shortcut is Ctrl+Shift+C
+    expect(useSettingsStore.getState().keybindings.copy).toBe('Ctrl+Shift+C');
+    getOrCreateTerminalRuntime('pane-ctrl-shift-c', 'local');
+
+    expect(mockHandlers.length).toBe(1);
+    const handler = mockHandlers[0];
+
+    mockHasSelection = false;
+    mockSelectionText = '';
+    const shiftCEvent = makeKeyEvent('C', { ctrlKey: true, shiftKey: true });
+    expect(handler(shiftCEvent)).toBe(false);
+    expect(shiftCEvent.defaultPrevented).toBe(true);
+    expect(writeText).not.toHaveBeenCalled();
+
+    // Bare Ctrl+C with no selection still passes through to xterm for SIGINT
+    useSettingsStore.getState().setKeybinding('copy', 'Ctrl+C');
+    const ctrlCEvent = makeKeyEvent('c', { ctrlKey: true });
+    expect(handler(ctrlCEvent)).toBe(true);
+    expect(ctrlCEvent.defaultPrevented).toBe(false);
+  });
+
   it('dispatches registered shortcut actions from xterm key handler and returns false', () => {
     const executor = vi.fn();
     const unregister = registerShortcutExecutor(executor);

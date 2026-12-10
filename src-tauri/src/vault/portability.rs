@@ -606,6 +606,13 @@ mod tests {
         assert!(status.unlocked);
         assert!(target_path.exists());
 
+        let (_, source_header, _) = read_vault_envelope(&source_path).unwrap();
+        let (_, target_header, _) = read_vault_envelope(&target_path).unwrap();
+        assert_ne!(
+            target_header.nonce_b64, source_header.nonce_b64,
+            "imported vault must rotate nonce_b64 to avoid (MEK, nonce) reuse"
+        );
+
         let hosts = target_mgr.list_hosts().await.unwrap();
         assert_eq!(hosts.len(), 1);
         assert_eq!(hosts[0].id, host_id);

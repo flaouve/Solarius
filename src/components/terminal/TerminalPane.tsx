@@ -119,6 +119,8 @@ export function TerminalPane({ tabId, pane, isActive, isTabVisible = true, onFoc
   const fitAddonRef = useRef<FitAddon | null>(null);
   const runtimeRef = useRef<TerminalRuntime | null>(null);
   const prevTabVisibleRef = useRef(isTabVisible);
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
 
   const [hostKeyModal, setHostKeyModal] = useState<HostKeyModalState | null>(null);
   const [dropQuadrant, setDropQuadrant] = useState<DropQuadrant | null>(null);
@@ -345,7 +347,7 @@ export function TerminalPane({ tabId, pane, isActive, isTabVisible = true, onFoc
         // Ignore fit errors when container is not laid out yet.
       }
       runtime.term.refresh(0, Math.max(0, runtime.term.rows - 1));
-      if (isActive) {
+      if (isActiveRef.current) {
         runtime.term.focus();
       }
     });
@@ -353,7 +355,7 @@ export function TerminalPane({ tabId, pane, isActive, isTabVisible = true, onFoc
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [isTabVisible, isActive]);
+  }, [isTabVisible]);
 
   function handleAcceptHostKey() {
     if (hostKeyModal?.mode !== 'prompt') {

@@ -145,8 +145,15 @@ export function getOrCreateTerminalRuntime(
           e.preventDefault();
           return false;
         }
-        // No selection: let xterm handle it normally (e.g. Ctrl+C sends SIGINT \x03).
-        return true;
+        // Only pass through Ctrl+C (SIGINT \x03) to xterm when there is no selection.
+        // Other copy bindings (e.g. Ctrl+Shift+C) must not fall through to xterm as \x03.
+        const isBareCtrlC =
+          e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'c';
+        if (isBareCtrlC) {
+          return true;
+        }
+        e.preventDefault();
+        return false;
       }
 
       if (matchesShortcut(e, keybindings.paste)) {

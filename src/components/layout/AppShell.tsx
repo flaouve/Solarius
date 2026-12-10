@@ -159,7 +159,7 @@ export function AppShell() {
           {showGlobalErrorBanner && vaultError && (
             <div
               role="alert"
-              className="mx-4 mt-3 flex items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
+              className="relative z-20 mx-4 mt-3 flex items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
             >
               <span>{vaultError}</span>
               <button
@@ -173,31 +173,39 @@ export function AppShell() {
             </div>
           )}
 
-          {activeSection === 'hosts' && (
-            <HostList onOpenTerminal={() => setActiveSection('terminal')} />
+          {activeSection !== 'terminal' && activeSection !== 'sftp' && (
+            <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
+              {activeSection === 'hosts' && (
+                <HostList onOpenTerminal={() => setActiveSection('terminal')} />
+              )}
+
+              {activeSection === 'keychain' && <KeychainView />}
+
+              {activeSection === 'settings' && <SettingsView />}
+            </div>
           )}
-
-          {activeSection === 'keychain' && <KeychainView />}
-
-          {activeSection === 'settings' && <SettingsView />}
 
           {/* Keep SFTP browser mounted in DOM across navigation so active SFTP sessions and transfers persist */}
           <section
             aria-label={t('sidebar.sftp')}
-            className={activeSection === 'sftp' ? 'h-full w-full flex-1 min-h-0' : 'hidden'}
+            className={activeSection === 'sftp' ? 'relative z-10 h-full w-full flex-1 min-h-0' : 'hidden'}
           >
             <div data-testid="sftp-browser-slot" className="h-full w-full">
               <SftpBrowser initialHostId={sftpInitialHostId} />
             </div>
           </section>
 
-          {/* Keep terminal workspace mounted in DOM across navigation so SSH/PTY sessions and xterm buffers persist */}
+          {/* Keep terminal workspace mounted in DOM with non-zero layout across navigation so SSH/PTY sessions and xterm buffers persist */}
           <section
             aria-label={t('sidebar.terminal')}
-            className={activeSection === 'terminal' ? 'h-full w-full flex-1 min-h-0' : 'hidden'}
+            className={
+              activeSection === 'terminal'
+                ? 'absolute inset-0 visible opacity-100 z-10'
+                : 'absolute inset-0 invisible opacity-0 pointer-events-none z-0'
+            }
           >
             <div data-testid="terminal-workspace-slot" className="h-full w-full">
-              <WorkspaceTabs />
+              <WorkspaceTabs isWorkspaceVisible={activeSection === 'terminal'} />
             </div>
           </section>
         </main>

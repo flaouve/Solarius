@@ -29,8 +29,12 @@ function statusDotClass(status: PaneStatus): string {
   }
 }
 
+export interface WorkspaceTabsProps {
+  isWorkspaceVisible?: boolean;
+}
+
 /** Multi-tab workspace bar and persistent split-pane terminal container. */
-export function WorkspaceTabs() {
+export function WorkspaceTabs({ isWorkspaceVisible = true }: WorkspaceTabsProps) {
   const { t } = useTranslation();
   const tabs = useWorkspaceStore((state) => state.tabs);
   const activeTabId = useWorkspaceStore((state) => state.activeTabId);
@@ -171,7 +175,7 @@ export function WorkspaceTabs() {
                 tabId={tab.tabId}
                 node={tab.root}
                 activePaneId={tab.activePaneId}
-                isTabVisible={isSelected}
+                isTabVisible={isSelected && isWorkspaceVisible}
               />
             </div>
           );

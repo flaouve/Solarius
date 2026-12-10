@@ -12,6 +12,7 @@ import {
 import { applyTheme } from '../../lib/theme';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SOLARIUS_DND_MIME, type SplitLeaf, useWorkspaceStore } from '../../stores/workspaceStore';
+import { AppShell } from '../layout/AppShell';
 import { TerminalPane } from './TerminalPane';
 import { disposeAllTerminalRuntimes } from './terminalRegistry';
 import { WorkspaceTabs } from './WorkspaceTabs';
@@ -773,5 +774,55 @@ describe('TerminalPane', () => {
     });
 
     expect(screen.queryByTestId('terminal-drop-overlay')).toBeNull();
+  });
+
+  it('keeps terminal workspace mounted without display:none across AppShell section switches and triggers fit/refresh on return', async () => {
+    const sshConnect = vi.fn().mockResolvedValue('session-section-switch');
+    setIpcClient(
+      createMockIpc({
+        sshConnect,
+        vaultListHosts: vi.fn().mockResolvedValue([]),
+        vaultListGroups: vi.fn().mockResolvedValue([]),
+        vaultListKeys: vi.fn().mockResolvedValue([]),
+      }),
+    );
+
+    useWorkspaceStore.getState().openTab('host-1', 'Tab One');
+    render(<AppShell />);
+
+    await waitFor(() => {
+      expect(sshConnect).toHaveBeenCalledTimes(1);
+    });
+
+    const terminalSection = screen.getByTestId('terminal-workspace-slot').closest('section');
+    expect(terminalSection).not.toBeNull();
+
+    // Switch to terminal section first
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('sidebar.terminal') }));
+    expect(terminalSection).toHaveClass('visible', 'opacity-100', 'z-10');
+    expect(terminalSection).not.toHaveClass('hidden');
+
+    // Switch away to hosts section
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('sidebar.hosts') }));
+    expect(terminalSection).toHaveClass('invisible', 'opacity-0', 'pointer-events-none', 'z-0');
+    expect(terminalSection).not.toHaveClass('hidden');
+    expect(screen.getByTestId('terminal-workspace-slot')).toBeInTheDocument();
+
+    const term = mockTerminalInstances[0];
+    const fitAddon = mockFitAddonInstances[0];
+    term.refresh.mockClear();
+    term.focus.mockClear();
+    fitAddon.fit.mockClear();
+
+    // Switch back to terminal section -> triggers fit(), refresh(), focus()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('sidebar.terminal') }));
+    expect(terminalSection).toHaveClass('visible', 'opacity-100', 'z-10');
+    expect(terminalSection).not.toHaveClass('hidden');
+
+    await waitFor(() => {
+      expect(fitAddon.fit).toHaveBeenCalled();
+      expect(term.refresh).toHaveBeenCalledWith(0, Math.max(0, term.rows - 1));
+      expect(term.focus).toHaveBeenCalled();
+    });
   });
 });

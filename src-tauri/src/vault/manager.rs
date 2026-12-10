@@ -196,7 +196,7 @@ impl VaultManager {
             return Err(SolariusError::VaultAlreadyExists);
         }
 
-        let (aad, header, ciphertext) = read_vault_envelope(source_path)?;
+        let (aad, mut header, ciphertext) = read_vault_envelope(source_path)?;
 
         let (mek, argon2_kek) =
             if let Some(rec_key) = recovery_key.map(str::trim).filter(|k| !k.is_empty()) {
@@ -237,7 +237,8 @@ impl VaultManager {
                 (mek, argon2_kek)
             };
 
-        let payload = decrypt_payload(&mek, &header, &ciphertext, &aad)?;
+        let mut payload = Zeroizing::new(decrypt_payload(&mek, &header, &ciphertext, &aad)?);
+        header.refresh_nonce();
         write_vault_file_atomic(&self.vault_path, &header, &payload, &mek)?;
 
         let status = VaultStatus {
@@ -248,7 +249,7 @@ impl VaultManager {
         };
         *guard = Some(UnlockedVaultState {
             header,
-            payload,
+            payload: std::mem::take(&mut *payload),
             mek,
             argon2_kek,
         });
