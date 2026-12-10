@@ -58,6 +58,8 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
+        with:
+          version: 12
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -65,7 +67,7 @@ jobs:
       - name: Build Tauri Linux bundles (.deb, .rpm, .AppImage)
         env:
           NO_STRIP: "true"
-        run: pnpm tauri build --features hardware-fido2 --bundles deb,rpm,appimage
+        run: pnpm dlx @tauri-apps/cli@^2 build --features hardware-fido2 --bundles deb,rpm,appimage
 
       - name: Collect Linux bundles and binary
         run: |
