@@ -58,6 +58,25 @@ enum SessionCommand {
 struct SessionHandle {
     cmd_tx: mpsc::Sender<SessionCommand>,
     cancel: CancellationToken,
+    /// Shared `russh` handle used to open additional (non-PTY) channels on the live session.
+    handle: Arc<client::Handle<SshClientHandler>>,
+}
+
+/// Maximum wall-clock time allowed for a single SSH `exec` or `direct-tcpip` channel open.
+const CHANNEL_OPEN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Callback invoked with the session ID whenever an SSH session ends (disconnect, drop, vault lock).
+pub type SessionClosedListener = Arc<dyn Fn(Uuid) + Send + Sync>;
+
+/// Captured output of a one-shot remote command run over a separate SSH `exec` channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExecOutput {
+    /// Captured standard output (truncated to the requested byte bound).
+    pub stdout: Vec<u8>,
+    /// Remote exit status, if the server reported one.
+    pub exit_status: Option<u32>,
+    /// Whether stdout was truncated at the byte bound.
+    pub truncated: bool,
 }
 
 struct LockGeneration {
@@ -71,6 +90,7 @@ pub struct SshSessionManager {
     sessions: Arc<RwLock<HashMap<Uuid, SessionHandle>>>,
     pending_host_keys: PendingHostKeyRegistry,
     lock_state: Mutex<LockGeneration>,
+    close_listeners: Arc<Mutex<Vec<SessionClosedListener>>>,
 }
 
 impl std::fmt::Debug for SshSessionManager {
@@ -98,6 +118,109 @@ impl SshSessionManager {
                 epoch: 0,
                 token: CancellationToken::new(),
             }),
+            close_listeners: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Registers a listener invoked with the session ID after any SSH session ends.
+    pub fn add_session_closed_listener(&self, listener: SessionClosedListener) {
+        self.close_listeners
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(listener);
+    }
+
+    /// Returns whether `session_id` refers to a live SSH session.
+    pub async fn has_session(&self, session_id: Uuid) -> bool {
+        self.sessions.read().await.contains_key(&session_id)
+    }
+
+    async fn session_handle(
+        &self,
+        session_id: Uuid,
+    ) -> Result<Arc<client::Handle<SshClientHandler>>, SolariusError> {
+        let guard = self.sessions.read().await;
+        guard
+            .get(&session_id)
+            .map(|h| Arc::clone(&h.handle))
+            .ok_or(SolariusError::SessionNotFound(session_id))
+    }
+
+    /// Runs `command` on a fresh `exec` channel of the existing SSH session (no PTY, no re-auth),
+    /// capturing at most `max_bytes` of stdout within `timeout`. The interactive shell channel is
+    /// never touched.
+    pub async fn exec_command(
+        &self,
+        session_id: Uuid,
+        command: &str,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<ExecOutput, SolariusError> {
+        let handle = self.session_handle(session_id).await?;
+        let fut = async {
+            let mut channel = handle
+                .channel_open_session()
+                .await
+                .map_err(map_russh_error)?;
+            channel
+                .exec(true, command.as_bytes().to_vec())
+                .await
+                .map_err(map_russh_error)?;
+            let mut out = ExecOutput {
+                stdout: Vec::new(),
+                exit_status: None,
+                truncated: false,
+            };
+            while let Some(msg) = channel.wait().await {
+                match msg {
+                    ChannelMsg::Data { data } => {
+                        let room = max_bytes.saturating_sub(out.stdout.len());
+                        if data.len() > room {
+                            out.stdout.extend_from_slice(&data[..room]);
+                            out.truncated = true;
+                            break;
+                        }
+                        out.stdout.extend_from_slice(&data);
+                    }
+                    ChannelMsg::ExitStatus { exit_status } => out.exit_status = Some(exit_status),
+                    ChannelMsg::Close => break,
+                    _ => {}
+                }
+            }
+            let _ = channel.close().await;
+            Ok::<ExecOutput, SolariusError>(out)
+        };
+        tokio::time::timeout(timeout, fut)
+            .await
+            .map_err(|_| SolariusError::SshProtocol("exec channel timed out".to_string()))?
+    }
+
+    /// Opens a `direct-tcpip` channel through the existing SSH session to `host:port` as seen
+    /// from the remote machine, returning it as an async byte stream.
+    pub async fn open_direct_tcpip(
+        &self,
+        session_id: Uuid,
+        host: &str,
+        port: u16,
+    ) -> Result<russh::ChannelStream<client::Msg>, SolariusError> {
+        let handle = self.session_handle(session_id).await?;
+        let channel = tokio::time::timeout(
+            CHANNEL_OPEN_TIMEOUT,
+            handle.channel_open_direct_tcpip(host.to_string(), u32::from(port), "127.0.0.1", 0),
+        )
+        .await
+        .map_err(|_| SolariusError::SshProtocol("direct-tcpip open timed out".to_string()))?
+        .map_err(map_russh_error)?;
+        Ok(channel.into_stream())
+    }
+
+    fn notify_closed(listeners: &Mutex<Vec<SessionClosedListener>>, session_id: Uuid) {
+        let snapshot: Vec<SessionClosedListener> = listeners
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        for l in snapshot {
+            l(session_id);
         }
     }
 
@@ -253,6 +376,7 @@ impl SshSessionManager {
             return Err(err);
         }
 
+        let handle = Arc::new(handle);
         let session_id = Uuid::new_v4();
         let (cmd_tx, cmd_rx) = mpsc::channel(COMMAND_CHANNEL_CAPACITY);
         let cancel = CancellationToken::new();
@@ -272,6 +396,7 @@ impl SshSessionManager {
                 SessionHandle {
                     cmd_tx,
                     cancel: cancel.clone(),
+                    handle: Arc::clone(&handle),
                 },
             );
         }
@@ -288,6 +413,7 @@ impl SshSessionManager {
             sink,
             sessions,
             last_check_error,
+            Arc::clone(&self.close_listeners),
         ));
 
         Ok(session_id)
@@ -405,23 +531,21 @@ async fn open_pty_shell<H: Handler>(
         )
         .await
         .map_err(map_russh_error)?;
-    channel
-        .request_shell(true)
-        .await
-        .map_err(map_russh_error)?;
+    channel.request_shell(true).await.map_err(map_russh_error)?;
     Ok(channel)
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn run_session_loop(
     session_id: Uuid,
-    handle: client::Handle<SshClientHandler>,
+    handle: Arc<client::Handle<SshClientHandler>>,
     mut channel: russh::Channel<client::Msg>,
     mut cmd_rx: mpsc::Receiver<SessionCommand>,
     cancel: CancellationToken,
     sink: TerminalEventSink,
     sessions: Arc<RwLock<HashMap<Uuid, SessionHandle>>>,
     last_check_error: Arc<Mutex<Option<SolariusError>>>,
+    close_listeners: Arc<Mutex<Vec<SessionClosedListener>>>,
 ) {
     let mut reason = "session closed".to_string();
 
@@ -491,6 +615,7 @@ async fn run_session_loop(
         let mut guard = sessions.write().await;
         guard.remove(&session_id);
     }
+    SshSessionManager::notify_closed(&close_listeners, session_id);
     sink.send(TerminalEvent::StateChanged(SessionState::Disconnected {
         reason,
     }));
@@ -578,7 +703,10 @@ mod tests {
         let path = dir.path().join("vault.solarius");
         let sk = Arc::new(MockSecurityKeyProvider::with_default_device("Mock"));
         let vault = Arc::new(VaultManager::new(path, sk));
-        vault.create("test-master-password").await.expect("create vault");
+        vault
+            .create("test-master-password")
+            .await
+            .expect("create vault");
 
         let host_id = Uuid::new_v4();
         vault

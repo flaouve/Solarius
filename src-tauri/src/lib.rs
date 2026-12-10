@@ -84,6 +84,8 @@ pub fn run() {
             commands::local_pty::local_pty_send_input,
             commands::local_pty::local_pty_resize,
             commands::local_pty::local_pty_close,
+            commands::metrics::metrics_poll_local,
+            commands::metrics::metrics_poll_ssh,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -139,6 +141,8 @@ mod tests {
                 commands::local_pty::local_pty_send_input,
                 commands::local_pty::local_pty_resize,
                 commands::local_pty::local_pty_close,
+                commands::metrics::metrics_poll_local,
+                commands::metrics::metrics_poll_ssh,
             ])
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();

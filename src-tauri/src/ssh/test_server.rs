@@ -74,7 +74,10 @@ impl TestServerHandle {
     /// Returns the SHA-256 fingerprint of the current server host key.
     pub fn host_key_fingerprint(&self) -> String {
         let guard = self.server_config.read().expect("server config lock");
-        guard.keys[0].public_key().fingerprint(HashAlg::Sha256).to_string()
+        guard.keys[0]
+            .public_key()
+            .fingerprint(HashAlg::Sha256)
+            .to_string()
     }
 
     /// Replaces the server's host key with a newly generated Ed25519 key for
@@ -125,6 +128,15 @@ impl TestSshServer {
     /// Binds to `127.0.0.1:0` and spawns the SSH server accept loop in the
     /// background, returning the bound address and a [`TestServerHandle`].
     pub async fn spawn(config: TestServerConfig) -> (SocketAddr, TestServerHandle) {
+        Self::spawn_with_exec(config, None).await
+    }
+
+    /// Like [`Self::spawn`], but answers every `exec` request with `exec_stdout` and exit
+    /// status 0. `None` simulates a host without `/proc` (stderr only, exit status 127).
+    pub async fn spawn_with_exec(
+        config: TestServerConfig,
+        exec_stdout: Option<String>,
+    ) -> (SocketAddr, TestServerHandle) {
         let host_key = config.host_key.clone().unwrap_or_else(|| {
             PrivateKey::random(&mut TestOsRng, Algorithm::Ed25519)
                 .expect("generate Ed25519 host key")
@@ -160,6 +172,8 @@ impl TestSshServer {
                             authorized_keys: config.authorized_keys.clone(),
                             recorded_window_sizes: Arc::clone(&loop_sizes),
                             allow_none_auth: config.allow_none_auth,
+                            exec_stdout: exec_stdout.clone(),
+                            tunnel_channels: Default::default(),
                         };
                         let conn_cancel = loop_cancel.clone();
                         let abortable = AbortableStream::new(stream, conn_cancel.clone());
@@ -262,6 +276,8 @@ struct TestHandler {
     authorized_keys: Vec<PublicKey>,
     recorded_window_sizes: Arc<Mutex<Vec<(u32, u32)>>>,
     allow_none_auth: bool,
+    exec_stdout: Option<String>,
+    tunnel_channels: std::collections::HashSet<ChannelId>,
 }
 
 impl Handler for TestHandler {
@@ -307,6 +323,54 @@ impl Handler for TestHandler {
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
         reply.accept().await;
+        Ok(())
+    }
+
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        host_to_connect: &str,
+        port_to_connect: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: ChannelOpenHandle,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let Ok(port) = u16::try_from(port_to_connect) else {
+            return Ok(());
+        };
+        let Ok(mut upstream) = tokio::net::TcpStream::connect((host_to_connect, port)).await else {
+            // Dropping `reply` rejects the channel open.
+            return Ok(());
+        };
+        self.tunnel_channels.insert(channel.id());
+        reply.accept().await;
+        tokio::spawn(async move {
+            let mut stream = channel.into_stream();
+            let _ = tokio::io::copy_bidirectional(&mut stream, &mut upstream).await;
+        });
+        Ok(())
+    }
+
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        _data: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        session.channel_success(channel)?;
+        match &self.exec_stdout {
+            Some(out) => {
+                session.data(channel, out.clone().into_bytes())?;
+                session.exit_status_request(channel, 0)?;
+            }
+            None => {
+                session.extended_data(channel, 1, b"no such file".to_vec())?;
+                session.exit_status_request(channel, 127)?;
+            }
+        }
+        session.eof(channel)?;
+        session.close(channel)?;
         Ok(())
     }
 
@@ -360,6 +424,10 @@ impl Handler for TestHandler {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.tunnel_channels.contains(&channel) {
+            // direct-tcpip data is bridged to the upstream socket, not echoed.
+            return Ok(());
+        }
         session.data(channel, data.to_vec())?;
         Ok(())
     }

@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::SolariusError;
 
+pub mod collector;
+
 const CPU_SECONDS_SCALE: f64 = 1_000_000.0;
 
 /// Origin of a [`SystemMetrics`] snapshot.
@@ -670,10 +672,7 @@ mod tests {
         assert_eq!(val["available"], false);
         assert_eq!(val["reason"], "no /proc");
 
-        assert_eq!(
-            serde_json::to_value(MetricsSource::Local).unwrap(),
-            "local"
-        );
+        assert_eq!(serde_json::to_value(MetricsSource::Local).unwrap(), "local");
         assert_eq!(
             serde_json::to_value(MetricsSource::NodeExporter).unwrap(),
             "node_exporter"
