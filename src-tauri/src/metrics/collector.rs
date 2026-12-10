@@ -66,14 +66,9 @@ impl ExporterUrl {
         let bad = |msg: &str| SolariusError::InvalidInput(format!("invalid metrics_url: {msg}"));
         let raw = raw.trim();
         let rest = raw
-            .strip_prefix("http://")
-            .or_else(|| {
-                if raw.len() >= 7 && raw[..7].eq_ignore_ascii_case("http://") {
-                    Some(&raw[7..])
-                } else {
-                    None
-                }
-            })
+            .get(..7)
+            .filter(|p| p.eq_ignore_ascii_case("http://"))
+            .and_then(|_| raw.get(7..))
             .ok_or_else(|| bad("only http:// URLs are supported"))?;
         if rest.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err(bad("contains whitespace or control characters"));
@@ -117,11 +112,7 @@ impl ExporterUrl {
         Ok(Self {
             host,
             port,
-            path: if path == "/" {
-                "/metrics".to_string()
-            } else {
-                path.to_string()
-            },
+            path: path.to_string(),
         })
     }
 
@@ -174,6 +165,14 @@ impl MetricsCollector {
             .remove(&session_id);
     }
 
+    #[cfg(test)]
+    pub(crate) fn insert_sample_for_test(&self, session_id: Uuid, sample: CpuSample) {
+        self.cpu_prev
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(session_id, sample);
+    }
+
     /// Drops all retained CPU samples (vault lock).
     pub fn clear_all(&self) {
         self.cpu_prev
@@ -207,7 +206,14 @@ impl MetricsCollector {
             SystemMetrics {
                 available: true,
                 source: MetricsSource::Local,
-                cpu_percent: st.sys.global_cpu_usage().clamp(0.0, 100.0),
+                cpu_percent: {
+                    let v = st.sys.global_cpu_usage();
+                    if v.is_finite() {
+                        v.clamp(0.0, 100.0)
+                    } else {
+                        0.0
+                    }
+                },
                 cpu_cores: u32::try_from(st.sys.cpus().len())
                     .unwrap_or(u32::MAX)
                     .max(1),
@@ -395,17 +401,19 @@ fn decode_chunked(mut data: &[u8]) -> Result<String, SolariusError> {
         if size == 0 {
             break;
         }
-        if data.len() < size + 2 {
+        let end = size.checked_add(2).ok_or_else(bad)?;
+        if data.len() < end || &data[size..end] != b"\r\n" {
             return Err(bad());
         }
         out.extend_from_slice(&data[..size]);
-        data = &data[size + 2..];
+        data = &data[end..];
     }
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
     use std::time::Duration;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -433,11 +441,12 @@ mod tests {
     }
 
     async fn connect_fixture(exec_stdout: Option<&str>) -> Fixture {
-        let (addr, server) = TestSshServer::spawn_with_exec(
-            TestServerConfig::default(),
-            exec_stdout.map(str::to_string),
-        )
-        .await;
+        connect_fixture_seq(vec![exec_stdout.map(str::to_string)]).await
+    }
+
+    async fn connect_fixture_seq(responses: Vec<Option<String>>) -> Fixture {
+        let (addr, server) =
+            TestSshServer::spawn_with_exec_sequence(TestServerConfig::default(), responses).await;
         let dir = tempfile::tempdir().expect("tempdir");
         let sk = Arc::new(MockSecurityKeyProvider::with_default_device("Mock"));
         let vault = Arc::new(VaultManager::new(dir.path().join("vault.solarius"), sk));
@@ -499,13 +508,19 @@ mod tests {
         }
     }
 
-    async fn serve_http_once(body: &'static str) -> u16 {
+    async fn serve_http_once(body: &'static str) -> (u16, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let captured = Arc::clone(&requests);
         tokio::spawn(async move {
             while let Ok((mut s, _)) = listener.accept().await {
                 let mut buf = [0u8; 1024];
-                let _ = s.read(&mut buf).await;
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                captured
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&buf[..n]).into_owned());
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     body.len(),
@@ -515,7 +530,7 @@ mod tests {
                 let _ = s.shutdown().await;
             }
         });
-        port
+        (port, requests)
     }
 
     #[tokio::test]
@@ -579,7 +594,7 @@ mod tests {
     #[tokio::test]
     async fn poll_ssh_node_exporter_via_loopback_tunnel() {
         let fx = connect_fixture(None).await;
-        let port = serve_http_once(EXPORTER_BODY).await;
+        let (port, requests) = serve_http_once(EXPORTER_BODY).await;
         let c = MetricsCollector::new();
         let url = format!("http://127.0.0.1:{port}/metrics");
         let m = c
@@ -599,6 +614,96 @@ mod tests {
             .await
             .unwrap();
         assert!(m2.available, "{m2:?}");
+        // Both polls went through the SSH direct-tcpip tunnel with the default/explicit path.
+        assert_eq!(fx._server.direct_tcpip_opens(), 2);
+        let reqs = requests.lock().unwrap().clone();
+        assert_eq!(reqs.len(), 2);
+        assert!(
+            reqs[0].starts_with("GET /metrics HTTP/1.0\r\n"),
+            "{}",
+            reqs[0]
+        );
+        assert!(
+            reqs[1].starts_with("GET /metrics HTTP/1.0\r\n"),
+            "{}",
+            reqs[1]
+        );
+        assert!(reqs[0].contains(&format!("Host: 127.0.0.1:{port}\r\n")));
+    }
+
+    #[tokio::test]
+    async fn poll_ssh_computes_cpu_delta_across_polls() {
+        let s1 = PROC_OUT.to_string();
+        let s2 = PROC_OUT.replace("cpu  100 0 50 850 0", "cpu  175 0 75 950 0");
+        let fx = connect_fixture_seq(vec![Some(s1), Some(s2)]).await;
+        let c = MetricsCollector::new();
+        let m1 = c.poll_ssh(&fx.manager, fx.session_id, None).await.unwrap();
+        assert_eq!(m1.cpu_percent, 0.0);
+        let m2 = c.poll_ssh(&fx.manager, fx.session_id, None).await.unwrap();
+        assert!((m2.cpu_percent - 50.0).abs() < 0.01, "{m2:?}");
+    }
+
+    #[test]
+    fn exporter_url_parse_cases() {
+        let u = ExporterUrl::parse("http://10.0.0.5:9100").unwrap();
+        assert_eq!(
+            (u.host.as_str(), u.port, u.path.as_str()),
+            ("10.0.0.5", 9100, "/metrics")
+        );
+        let u = ExporterUrl::parse("HTTP://Host/custom?x=1").unwrap();
+        assert_eq!(
+            (u.host.as_str(), u.port, u.path.as_str()),
+            ("Host", 80, "/custom?x=1")
+        );
+        let u = ExporterUrl::parse("http://host:9100/").unwrap();
+        assert_eq!(u.path, "/");
+        let u = ExporterUrl::parse("http://[::1]:9182/metrics").unwrap();
+        assert_eq!((u.host.as_str(), u.port), ("::1", 9182));
+        assert!(u.is_loopback());
+        assert!(ExporterUrl::parse("http://localhost")
+            .unwrap()
+            .is_loopback());
+        assert!(!ExporterUrl::parse("http://example.com")
+            .unwrap()
+            .is_loopback());
+        for bad in [
+            "http🦀://x",
+            "🦀🦀🦀🦀",
+            "http:/",
+            "https://x/metrics",
+            "ftp://x",
+            "",
+            "http://",
+            "http://:9100",
+            "http://h:0",
+            "http://h:99999",
+            "http://u@h",
+            "http://h/a b",
+        ] {
+            assert!(
+                matches!(ExporterUrl::parse(bad), Err(SolariusError::InvalidInput(_))),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn decode_chunked_valid_overflow_and_malformed() {
+        assert_eq!(
+            decode_chunked(b"5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\n\r\n").unwrap(),
+            "hello world"
+        );
+        for bad in [
+            &b"ffffffffffffffff\r\nabc\r\n"[..],
+            b"fffffffffffffffe\r\nabc\r\n",
+            b"zz\r\nabc\r\n",
+            b"5\r\nhel",
+            b"3\r\nabcXX0\r\n\r\n",
+            b"5",
+            b"",
+        ] {
+            assert!(decode_chunked(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[tokio::test]

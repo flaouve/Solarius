@@ -399,6 +399,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn vault_lock_clears_metrics_collector_state() {
+        use crate::metrics::CpuSample;
+        use crate::security_key::mock::MockSecurityKeyProvider;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = AppState::with_security_key_provider(
+            dir.path().join("vault.solarius"),
+            Arc::new(MockSecurityKeyProvider::with_default_device("Mock")),
+        );
+        state
+            .vault()
+            .create("test-master-password")
+            .await
+            .expect("create");
+        state
+            .metrics()
+            .insert_sample_for_test(uuid::Uuid::new_v4(), CpuSample { total: 10, idle: 5 });
+        assert_eq!(state.metrics().tracked_sessions(), 1);
+        state.vault().lock().await;
+        assert_eq!(state.metrics().tracked_sessions(), 0);
+    }
+
+    #[tokio::test]
     async fn app_state_shares_host_key_registry_between_ssh_and_sftp() {
         let dir = tempfile::tempdir().expect("tempdir");
         let state = AppState::new(dir.path().join("vault.solarius"));
