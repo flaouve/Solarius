@@ -130,8 +130,79 @@
   },
   "sftp": {
     "title": "SFTP File Transfer",
-    "subtitle": "Dual-pane SFTP file browser and transfer queue",
-    "phase5Note": "SFTP file transfer will be available in Phase 5."
+    "subtitle": "Browse remote directories and transfer files securely over SSH",
+    "hostLabel": "Host",
+    "selectHost": "Select a host...",
+    "noHosts": "No hosts available in vault.",
+    "connect": "Connect",
+    "connecting": "Connecting...",
+    "disconnect": "Disconnect",
+    "refresh": "Refresh",
+    "connectedStatus": "Connected",
+    "disconnectedState": "Not connected to an SFTP host",
+    "disconnectedHint": "Choose a host above and click Connect to browse remote files.",
+    "breadcrumbLabel": "Remote path breadcrumbs",
+    "upDirectory": "Up to parent directory",
+    "actions": {
+      "upload": "Upload",
+      "download": "Download",
+      "newFolder": "New Folder",
+      "rename": "Rename",
+      "chmod": "Permissions",
+      "delete": "Delete"
+    },
+    "table": {
+      "name": "Name",
+      "size": "Size",
+      "permissions": "Permissions",
+      "modified": "Modified",
+      "actions": "Actions",
+      "emptyDir": "This directory is empty.",
+      "dirsFirst": "Directories first",
+      "symlinkBadge": "Symlink",
+      "folderBadge": "Folder"
+    },
+    "modals": {
+      "newFolderTitle": "New Folder",
+      "folderNameLabel": "Folder name",
+      "folderNamePlaceholder": "e.g. backups",
+      "createFolder": "Create Folder",
+      "renameTitle": "Rename Item",
+      "newNameLabel": "New name",
+      "renameSubmit": "Rename",
+      "chmodTitle": "Change Permissions",
+      "modeLabel": "Octal mode (000–7777)",
+      "modeHint": "Enter 3 or 4 octal digits, e.g. 755 or 0644.",
+      "modePreview": "Symbolic preview",
+      "chmodSubmit": "Apply Permissions",
+      "deleteTitle": "Delete Item",
+      "deleteConfirm": "Are you sure you want to delete \"{{name}}\"?",
+      "deleteDirNote": "Directories must be empty before they can be removed.",
+      "deleteSubmit": "Delete",
+      "errors": {
+        "nameRequired": "Name cannot be empty.",
+        "nameInvalidSlash": "Name cannot contain '/' characters.",
+        "nameInvalidDot": "Name cannot be '.' or '..'.",
+        "modeInvalid": "Enter a valid octal permission mode between 000 and 7777."
+      }
+    },
+    "transfers": {
+      "title": "Transfers",
+      "upload": "Upload",
+      "download": "Download",
+      "transferring": "Transferring",
+      "completed": "Completed",
+      "cancelled": "Cancelled",
+      "error": "Failed",
+      "cancel": "Cancel transfer",
+      "dismiss": "Dismiss",
+      "clearCompleted": "Clear finished"
+    },
+    "errors": {
+      "permissionDenied": "Permission denied: {{message}}",
+      "connectionFailed": "SFTP connection failed: {{message}}",
+      "operationFailed": "SFTP operation failed: {{message}}"
+    }
   },
   "terminal": {
     "emptyTitle": "No active terminal sessions",
@@ -190,6 +261,61 @@
       "fido2EnrolledKeys": "Enrolled Keys",
       "fido2NoKeys": "No hardware security keys enrolled.",
       "fido2LabelRequired": "Please enter a label for your security key."
+    },
+    "portability": {
+      "title": "Vault Portability (.solarius)",
+      "description": "Export an encrypted .solarius backup of your vault, or import hosts, groups, and SSH keys from another .solarius file.",
+      "exportButton": "Export .solarius",
+      "importButton": "Import .solarius"
+    }
+  },
+  "portability": {
+    "title": "Vault Portability",
+    "tabs": {
+      "export": "Export",
+      "import": "Import"
+    },
+    "export": {
+      "description": "Save an encrypted .solarius copy of your vault, including all hosts, groups, SSH keys, and known hosts.",
+      "destinationLabel": "Destination file",
+      "destinationNone": "No destination selected yet",
+      "chooseAndExport": "Choose destination & export",
+      "exporting": "Exporting vault...",
+      "success": "Vault exported successfully to {{path}}"
+    },
+    "import": {
+      "description": "Import hosts, groups, SSH keys, and known hosts from an encrypted .solarius backup.",
+      "fileLabel": "Source .solarius file",
+      "fileNone": "No file selected",
+      "chooseFile": "Choose .solarius file...",
+      "passwordLabel": "Source vault password",
+      "passwordPlaceholder": "Enter password for the .solarius file",
+      "fido2Hint": "If the backup uses a hardware security key (FIDO2), you will be prompted to touch it during import.",
+      "modeLabel": "Import mode",
+      "modes": {
+        "merge": {
+          "label": "Merge",
+          "description": "Keep existing entries and add imported hosts, groups, and keys. Duplicate host names are suffixed with (Imported)."
+        },
+        "replace": {
+          "label": "Replace",
+          "description": "Overwrite your active vault contents with the entries from the imported file."
+        }
+      },
+      "replaceWarning": "Warning: Replace mode will permanently overwrite all current vault hosts, groups, SSH keys, and known hosts with the contents of the selected .solarius file.",
+      "submit": "Import vault",
+      "importing": "Importing vault...",
+      "successTitle": "Import completed",
+      "report": {
+        "addedHosts": "Added hosts",
+        "renamedHosts": "Renamed hosts",
+        "addedKeys": "Added SSH keys",
+        "addedGroups": "Added groups"
+      }
+    },
+    "errors": {
+      "fileRequired": "Please select a .solarius file to import.",
+      "passwordRequired": "Please enter the password for the selected .solarius file."
     }
   },
   "vault": {
@@ -238,7 +364,8 @@
       "securityKeyRequired": "No hardware security key detected. Insert your YubiKey and try again.",
       "securityKeyFailed": "Security key verification failed. Touch your YubiKey and try again.",
       "vaultAlreadyExists": "A vault already exists at this location.",
-      "vaultNotFound": "No vault was found at this location."
+      "vaultNotFound": "No vault was found at this location.",
+      "vaultFormat": "The selected .solarius file is corrupted or has an invalid format."
     }
   }
 }

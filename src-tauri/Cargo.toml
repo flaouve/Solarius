@@ -32,6 +32,8 @@ uuid = { version = "1", features = ["v4", "serde"] }
 async-trait = "0.1"
 jiff = "0.2"
 russh = "0.66"
+russh-sftp = "4"
+tauri-plugin-dialog = "2"
 tokio-util = { version = "0.7", features = ["rt"] }
 ctap-hid-fido2 = { version = "3.5", optional = true }
 

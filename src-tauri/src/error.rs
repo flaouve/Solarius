@@ -53,6 +53,15 @@ pub enum SolariusError {
     /// Invalid caller input.
     #[error("invalid input: {0}")]
     InvalidInput(String),
+    /// Remote SFTP server denied permission for the requested path or operation.
+    #[error("SFTP permission denied: {0}")]
+    SftpPermissionDenied(String),
+    /// SFTP protocol or subsystem failure.
+    #[error("SFTP error: {0}")]
+    SftpError(String),
+    /// SFTP file transfer was cancelled by the caller.
+    #[error("transfer cancelled")]
+    TransferCancelled,
 }
 
 impl Serialize for SolariusError {
@@ -77,6 +86,9 @@ impl Serialize for SolariusError {
             Self::SshProtocol(_) => "ssh_protocol",
             Self::SessionNotFound(_) => "session_not_found",
             Self::InvalidInput(_) => "invalid_input",
+            Self::SftpPermissionDenied(_) => "sftp_permission_denied",
+            Self::SftpError(_) => "sftp_error",
+            Self::TransferCancelled => "transfer_cancelled",
         };
         let mut state = serializer.serialize_struct("SolariusError", 2)?;
         state.serialize_field("kind", kind)?;
@@ -200,6 +212,33 @@ mod tests {
                 SolariusError::InvalidInput("empty host".to_string()),
                 "invalid_input",
                 "invalid input: empty host",
+            ),
+        ];
+
+        for (err, expected_kind, expected_msg) in cases {
+            let json = serde_json::to_value(&err).unwrap();
+            assert_eq!(json["kind"], expected_kind);
+            assert_eq!(json["message"], expected_msg);
+        }
+    }
+
+    #[test]
+    fn serializes_sftp_and_transfer_variants() {
+        let cases = [
+            (
+                SolariusError::SftpPermissionDenied("/root/secret".to_string()),
+                "sftp_permission_denied",
+                "SFTP permission denied: /root/secret",
+            ),
+            (
+                SolariusError::SftpError("channel closed".to_string()),
+                "sftp_error",
+                "SFTP error: channel closed",
+            ),
+            (
+                SolariusError::TransferCancelled,
+                "transfer_cancelled",
+                "transfer cancelled",
             ),
         ];
 

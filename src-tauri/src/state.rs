@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use crate::error::SolariusError;
 use crate::security_key::SecurityKeyProvider;
+use crate::sftp::SftpManager;
+use crate::ssh::known_hosts::PendingHostKeyRegistry;
 use crate::ssh::session::SshSessionManager;
 use crate::vault::manager::VaultManager;
 
@@ -12,6 +14,7 @@ pub struct AppState {
     vault_path: PathBuf,
     vault: Arc<VaultManager>,
     ssh: Arc<SshSessionManager>,
+    sftp: Arc<SftpManager>,
 }
 
 impl AppState {
@@ -26,7 +29,13 @@ impl AppState {
         security_key: Arc<dyn SecurityKeyProvider>,
     ) -> Self {
         let vault = Arc::new(VaultManager::new(vault_path.clone(), security_key));
-        let ssh = Arc::new(SshSessionManager::new(Arc::clone(&vault)));
+        let pending_host_keys = PendingHostKeyRegistry::new();
+        let ssh = Arc::new(SshSessionManager::with_host_key_registry(
+            Arc::clone(&vault),
+            pending_host_keys.clone(),
+        ));
+        let sftp = Arc::new(SftpManager::new(Arc::clone(&vault), pending_host_keys));
+
         let weak_ssh = Arc::downgrade(&ssh);
         vault.register_lock_hook(move || {
             let weak = weak_ssh.clone();
@@ -36,10 +45,22 @@ impl AppState {
                 }
             }
         });
+
+        let weak_sftp = Arc::downgrade(&sftp);
+        vault.register_lock_hook(move || {
+            let weak = weak_sftp.clone();
+            async move {
+                if let Some(manager) = weak.upgrade() {
+                    manager.close_all().await;
+                }
+            }
+        });
+
         Self {
             vault_path,
             vault,
             ssh,
+            sftp,
         }
     }
 
@@ -56,6 +77,11 @@ impl AppState {
     /// Returns the shared [`SshSessionManager`].
     pub fn ssh(&self) -> &Arc<SshSessionManager> {
         &self.ssh
+    }
+
+    /// Returns the shared [`SftpManager`].
+    pub fn sftp(&self) -> &Arc<SftpManager> {
+        &self.sftp
     }
 
     /// Resolves the vault file path from an optional environment override or falls back
@@ -327,5 +353,17 @@ mod tests {
             regular_parent_res,
             Err(SolariusError::InvalidConfig(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn app_state_shares_host_key_registry_between_ssh_and_sftp() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = AppState::new(dir.path().join("vault.solarius"));
+        let (request_id, rx) = state.sftp().pending_host_keys().register_prompt();
+        state
+            .ssh()
+            .accept_host_key(request_id, true)
+            .expect("ssh_accept_host_key resolves prompt registered by sftp");
+        assert!(rx.await.expect("receiver gets decision"));
     }
 }

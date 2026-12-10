@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { FolderSync, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useVaultStore } from '../../stores/vaultStore';
 import { HostList } from '../hosts/HostList';
 import { KeychainView } from '../keychain/KeychainView';
 import { SettingsView } from '../settings/SettingsView';
+import { SftpBrowser } from '../sftp/SftpBrowser';
 import { WorkspaceTabs } from '../terminal/WorkspaceTabs';
 import { type NavSection, Sidebar } from './Sidebar';
 
-/** Main authenticated application shell with persistent terminal workspace container. */
+/** Main authenticated application shell with persistent terminal and SFTP workspaces. */
 export function AppShell() {
   const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<NavSection>('hosts');
@@ -44,20 +45,17 @@ export function AppShell() {
 
         {activeSection === 'keychain' && <KeychainView />}
 
-        {activeSection === 'sftp' && (
-          <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--accent-muted)] text-[var(--accent)]">
-              <FolderSync className="h-6 w-6" aria-hidden="true" />
-            </div>
-            <h1 className="text-xl font-semibold tracking-tight">{t('sftp.title')}</h1>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">{t('sftp.subtitle')}</p>
-            <p className="mt-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-2 text-xs text-[var(--text-secondary)]">
-              {t('sftp.phase5Note')}
-            </p>
-          </div>
-        )}
-
         {activeSection === 'settings' && <SettingsView />}
+
+        {/* Keep SFTP browser mounted in DOM across navigation so active SFTP sessions and transfers persist */}
+        <section
+          aria-label={t('sidebar.sftp')}
+          className={activeSection === 'sftp' ? 'h-full w-full' : 'hidden'}
+        >
+          <div data-testid="sftp-browser-slot" className="h-full w-full">
+            <SftpBrowser />
+          </div>
+        </section>
 
         {/* Keep terminal workspace mounted in DOM across navigation so SSH sessions and xterm buffers persist */}
         <section

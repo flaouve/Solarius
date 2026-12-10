@@ -82,10 +82,18 @@ impl std::fmt::Debug for SshSessionManager {
 impl SshSessionManager {
     /// Creates a new [`SshSessionManager`] backed by the given [`VaultManager`].
     pub fn new(vault: Arc<VaultManager>) -> Self {
+        Self::with_host_key_registry(vault, PendingHostKeyRegistry::new())
+    }
+
+    /// Creates a new [`SshSessionManager`] sharing `vault` and `pending_host_keys`.
+    pub fn with_host_key_registry(
+        vault: Arc<VaultManager>,
+        pending_host_keys: PendingHostKeyRegistry,
+    ) -> Self {
         Self {
             vault,
             sessions: Arc::new(RwLock::new(HashMap::new())),
-            pending_host_keys: PendingHostKeyRegistry::new(),
+            pending_host_keys,
             lock_state: Mutex::new(LockGeneration {
                 epoch: 0,
                 token: CancellationToken::new(),

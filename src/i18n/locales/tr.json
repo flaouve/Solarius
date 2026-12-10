@@ -130,8 +130,79 @@
   },
   "sftp": {
     "title": "SFTP Dosya Aktarımı",
-    "subtitle": "Çift panelli SFTP dosya tarayıcısı ve aktarım kuyruğu",
-    "phase5Note": "SFTP dosya aktarımı Faz 5'te kullanılabilir olacaktır."
+    "subtitle": "SSH üzerinden uzak dizinlere göz atın ve güvenli dosya aktarımı yapın",
+    "hostLabel": "Sunucu",
+    "selectHost": "Bir sunucu seçin...",
+    "noHosts": "Kasada kullanılabilir sunucu yok.",
+    "connect": "Bağlan",
+    "connecting": "Bağlanıyor...",
+    "disconnect": "Bağlantıyı Kes",
+    "refresh": "Yenile",
+    "connectedStatus": "Bağlı",
+    "disconnectedState": "Bir SFTP sunucusuna bağlı değil",
+    "disconnectedHint": "Uzak dosyalara göz atmak için yukarıdan bir sunucu seçip Bağlan'a tıklayın.",
+    "breadcrumbLabel": "Uzak yol izleme çubuğu",
+    "upDirectory": "Üst dizine çık",
+    "actions": {
+      "upload": "Yükle",
+      "download": "İndir",
+      "newFolder": "Yeni Klasör",
+      "rename": "Yeniden Adlandır",
+      "chmod": "İzinler",
+      "delete": "Sil"
+    },
+    "table": {
+      "name": "Ad",
+      "size": "Boyut",
+      "permissions": "İzinler",
+      "modified": "Değiştirilme",
+      "actions": "İşlemler",
+      "emptyDir": "Bu dizin boş.",
+      "dirsFirst": "Önce dizinler",
+      "symlinkBadge": "Sembolik Bağ",
+      "folderBadge": "Klasör"
+    },
+    "modals": {
+      "newFolderTitle": "Yeni Klasör",
+      "folderNameLabel": "Klasör adı",
+      "folderNamePlaceholder": "ör. yedekler",
+      "createFolder": "Klasör Oluştur",
+      "renameTitle": "Öğeyi Yeniden Adlandır",
+      "newNameLabel": "Yeni ad",
+      "renameSubmit": "Yeniden Adlandır",
+      "chmodTitle": "İzinleri Değiştir",
+      "modeLabel": "Sekizli mod (000–7777)",
+      "modeHint": "3 veya 4 sekizli rakam girin, ör. 755 veya 0644.",
+      "modePreview": "Sembolik önizleme",
+      "chmodSubmit": "İzinleri Uygula",
+      "deleteTitle": "Öğeyi Sil",
+      "deleteConfirm": "\"{{name}}\" öğesini silmek istediğinizden emin misiniz?",
+      "deleteDirNote": "Dizinlerin kaldırılabilmesi için boş olması gerekir.",
+      "deleteSubmit": "Sil",
+      "errors": {
+        "nameRequired": "Ad boş olamaz.",
+        "nameInvalidSlash": "Ad '/' karakteri içeremez.",
+        "nameInvalidDot": "Ad '.' veya '..' olamaz.",
+        "modeInvalid": "000 ile 7777 arasında geçerli bir sekizli izin modu girin."
+      }
+    },
+    "transfers": {
+      "title": "Aktarımlar",
+      "upload": "Yükleme",
+      "download": "İndirme",
+      "transferring": "Aktarılıyor",
+      "completed": "Tamamlandı",
+      "cancelled": "İptal Edildi",
+      "error": "Başarısız",
+      "cancel": "Aktarımı iptal et",
+      "dismiss": "Kapat",
+      "clearCompleted": "Tamamlananları temizle"
+    },
+    "errors": {
+      "permissionDenied": "İzin reddedildi: {{message}}",
+      "connectionFailed": "SFTP bağlantısı başarısız: {{message}}",
+      "operationFailed": "SFTP işlemi başarısız: {{message}}"
+    }
   },
   "terminal": {
     "emptyTitle": "Etkin terminal oturumu yok",
@@ -190,6 +261,61 @@
       "fido2EnrolledKeys": "Kayıtlı Anahtarlar",
       "fido2NoKeys": "Kayıtlı donanım güvenlik anahtarı yok.",
       "fido2LabelRequired": "Lütfen güvenlik anahtarınız için bir etiket girin."
+    },
+    "portability": {
+      "title": "Kasa Taşınabilirliği (.solarius)",
+      "description": "Kasanızın şifreli .solarius yedeğini dışa aktarın veya başka bir .solarius dosyasından sunucuları, grupları ve SSH anahtarlarını içe aktarın.",
+      "exportButton": ".solarius Dışa Aktar",
+      "importButton": ".solarius İçe Aktar"
+    }
+  },
+  "portability": {
+    "title": "Kasa Taşınabilirliği",
+    "tabs": {
+      "export": "Dışa Aktar",
+      "import": "İçe Aktar"
+    },
+    "export": {
+      "description": "Tüm sunucular, gruplar, SSH anahtarları ve bilinen sunucular dahil kasanızın şifreli bir .solarius kopyasını kaydedin.",
+      "destinationLabel": "Hedef dosya",
+      "destinationNone": "Henüz hedef seçilmedi",
+      "chooseAndExport": "Hedef seç ve dışa aktar",
+      "exporting": "Kasa dışa aktarılıyor...",
+      "success": "Kasa başarıyla dışa aktarıldı: {{path}}"
+    },
+    "import": {
+      "description": "Şifreli bir .solarius yedeğinden sunucuları, grupları, SSH anahtarlarını ve bilinen sunucuları içe aktarın.",
+      "fileLabel": "Kaynak .solarius dosyası",
+      "fileNone": "Dosya seçilmedi",
+      "chooseFile": ".solarius dosyası seç...",
+      "passwordLabel": "Kaynak kasa parolası",
+      "passwordPlaceholder": ".solarius dosyası için parolayı girin",
+      "fido2Hint": "Yedek bir donanım güvenlik anahtarı (FIDO2) kullanıyorsa, içe aktarma sırasında anahtarınıza dokunmanız istenecektir.",
+      "modeLabel": "İçe aktarma modu",
+      "modes": {
+        "merge": {
+          "label": "Birleştir",
+          "description": "Mevcut kayıtları korur ve içe aktarılan sunucu, grup ve anahtarları ekler. Çakışan sunucu adlarına (Imported) eklenir."
+        },
+        "replace": {
+          "label": "Değiştir",
+          "description": "Etkin kasa içeriğinin tamamını içe aktarılan dosyadaki kayıtlarla değiştirir."
+        }
+      },
+      "replaceWarning": "Uyarı: Değiştir modu, mevcut tüm kasa sunucularının, gruplarının, SSH anahtarlarının ve bilinen sunucuların üzerine seçilen .solarius dosyasının içeriğini kalıcı olarak yazacaktır.",
+      "submit": "Kasayı içe aktar",
+      "importing": "Kasa içe aktarılıyor...",
+      "successTitle": "İçe aktarma tamamlandı",
+      "report": {
+        "addedHosts": "Eklenen sunucular",
+        "renamedHosts": "Yeniden adlandırılan sunucular",
+        "addedKeys": "Eklenen SSH anahtarları",
+        "addedGroups": "Eklenen gruplar"
+      }
+    },
+    "errors": {
+      "fileRequired": "Lütfen içe aktarılacak bir .solarius dosyası seçin.",
+      "passwordRequired": "Lütfen seçilen .solarius dosyası için parolayı girin."
     }
   },
   "vault": {
@@ -238,7 +364,8 @@
       "securityKeyRequired": "Donanım güvenlik anahtarı algılanamadı. YubiKey'inizi takıp tekrar deneyin.",
       "securityKeyFailed": "Güvenlik anahtarı doğrulaması başarısız oldu. YubiKey'inize dokunup tekrar deneyin.",
       "vaultAlreadyExists": "Bu konumda zaten bir kasa mevcut.",
-      "vaultNotFound": "Bu konumda kasa bulunamadı."
+      "vaultNotFound": "Bu konumda kasa bulunamadı.",
+      "vaultFormat": "Seçilen .solarius dosyası bozuk veya geçersiz bir biçime sahip."
     }
   }
 }
