@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use russh::client::{self, Handler};
-use russh::keys::PublicKey;
+use russh::keys::{PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, Disconnect};
 use tokio::sync::{mpsc, RwLock};
 use tokio_util::sync::CancellationToken;
@@ -502,14 +502,22 @@ impl Handler for SshClientHandler {
 
     async fn check_server_key(
         &mut self,
-        server_public_key: &PublicKey,
+        server_public_key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
         let sink = self.sink.clone();
+        let owned_key;
+        let key_ref: &PublicKey = match server_public_key {
+            PublicKeyOrCertificate::PublicKey { key, .. } => key,
+            PublicKeyOrCertificate::Certificate(cert) => {
+                owned_key = PublicKey::new(cert.public_key().clone(), "");
+                &owned_key
+            }
+        };
         match verify_server_key(
             &self.vault,
             &self.host,
             self.port,
-            server_public_key,
+            key_ref,
             &self.registry,
             move |payload| {
                 sink.send(TerminalEvent::HostKeyPrompt {
