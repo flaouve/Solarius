@@ -42,7 +42,9 @@ import {
   formatOctalMode,
   formatSymbolicPermissions,
   isHostKeyMismatchMessage,
+  isValidRemoteEntryName,
   joinRemotePath,
+  normalizeRemotePath,
   parentRemoteDir,
 } from './sftpUtils';
 import { TransferBar, type TransferItem } from './TransferBar';
@@ -152,11 +154,12 @@ export function SftpBrowser() {
 
   const loadDirectory = useCallback(
     async (sessionId: string, targetPath: string) => {
+      const normalizedTarget = normalizeRemotePath(targetPath);
       const navEpoch = ++navEpochRef.current;
       setLoadingDir(true);
       setToastError(null);
       try {
-        const list = await ipc.sftpListDir(sessionId, targetPath);
+        const list = await ipc.sftpListDir(sessionId, normalizedTarget);
         if (
           !mountedRef.current ||
           activeSftpIdRef.current !== sessionId ||
@@ -164,8 +167,16 @@ export function SftpBrowser() {
         ) {
           return;
         }
-        setEntries(list);
-        setCurrentPath(targetPath);
+        const sanitizedEntries = list
+          .filter((entry) => isValidRemoteEntryName(entry.name))
+          .map((entry) => ({
+            ...entry,
+            path: entry.path
+              ? normalizeRemotePath(entry.path)
+              : joinRemotePath(normalizedTarget, entry.name),
+          }));
+        setEntries(sanitizedEntries);
+        setCurrentPath(normalizedTarget);
       } catch (err) {
         if (
           !mountedRef.current ||
@@ -293,7 +304,15 @@ export function SftpBrowser() {
       return;
     }
 
-    const selected = await open({ multiple: false, directory: false });
+    let selected: string | string[] | null;
+    try {
+      selected = await open({ multiple: false, directory: false });
+    } catch (err) {
+      if (mountedRef.current) {
+        setToastError(formatIpcError(err));
+      }
+      return;
+    }
     if (!selected || !mountedRef.current || activeSftpIdRef.current !== activeId) {
       return;
     }
@@ -372,7 +391,15 @@ export function SftpBrowser() {
       return;
     }
 
-    const localPath = await save({ defaultPath: entry.name });
+    let localPath: string | null;
+    try {
+      localPath = await save({ defaultPath: entry.name });
+    } catch (err) {
+      if (mountedRef.current) {
+        setToastError(formatIpcError(err));
+      }
+      return;
+    }
     if (!localPath || !mountedRef.current || activeSftpIdRef.current !== activeId) {
       return;
     }
@@ -436,13 +463,15 @@ export function SftpBrowser() {
 
   async function handleCancelTransfer(transferId: string) {
     try {
-      await ipc.sftpCancelTransfer(transferId);
-      if (!mountedRef.current) {
+      const cancelled = await ipc.sftpCancelTransfer(transferId);
+      if (!mountedRef.current || !cancelled) {
         return;
       }
       setTransfers((prev) =>
         prev.map((item) =>
-          item.transferId === transferId ? { ...item, status: 'cancelled' } : item,
+          item.transferId === transferId && item.status === 'transferring'
+            ? { ...item, status: 'cancelled' }
+            : item,
         ),
       );
     } catch (err) {
@@ -524,7 +553,7 @@ export function SftpBrowser() {
   }
 
   const sortedEntries = useMemo(() => {
-    const copy = entries.slice();
+    const copy = entries.filter((entry) => isValidRemoteEntryName(entry.name));
     const factor = sortDirection === 'asc' ? 1 : -1;
     copy.sort((a, b) => {
       if (dirsFirst && a.is_dir !== b.is_dir) {

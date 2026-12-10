@@ -182,6 +182,7 @@
       "errors": {
         "nameRequired": "Ad boş olamaz.",
         "nameInvalidSlash": "Ad '/' karakteri içeremez.",
+        "nameInvalidDot": "Ad '.' veya '..' olamaz.",
         "modeInvalid": "000 ile 7777 arasında geçerli bir sekizli izin modu girin."
       }
     },

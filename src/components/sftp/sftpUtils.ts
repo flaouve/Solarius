@@ -5,26 +5,54 @@ export interface BreadcrumbSegment {
   path: string;
 }
 
-/** Joins a remote directory path and child entry name using POSIX separators. */
+/** Normalizes a POSIX remote path by collapsing repeated slashes, '.', and '..' segments. */
+export function normalizeRemotePath(raw: string): string {
+  const stack: string[] = [];
+  for (const segment of raw.split('/')) {
+    if (!segment || segment === '.') {
+      continue;
+    }
+    if (segment === '..') {
+      stack.pop();
+      continue;
+    }
+    stack.push(segment);
+  }
+  return stack.length === 0 ? '/' : `/${stack.join('/')}`;
+}
+
+/** Returns true when a remote entry name is non-empty, not '.' or '..', and contains no '/'. */
+export function isValidRemoteEntryName(name: string): boolean {
+  return name.length > 0 && name !== '.' && name !== '..' && !name.includes('/');
+}
+
+/** Joins a remote directory path and child entry name using normalized POSIX separators. */
 export function joinRemotePath(dir: string, name: string): string {
-  const base = dir === '/' ? '' : dir.replace(/\/+$/, '');
-  return `${base}/${name}`;
+  const base = normalizeRemotePath(dir);
+  if (!name) {
+    return base;
+  }
+  return normalizeRemotePath(`${base === '/' ? '' : base}/${name}`);
 }
 
 /** Returns the parent directory of a normalized POSIX remote path. */
 export function parentRemoteDir(path: string): string {
-  const trimmed = path.replace(/\/+$/, '');
-  const idx = trimmed.lastIndexOf('/');
+  const normalized = normalizeRemotePath(path);
+  const idx = normalized.lastIndexOf('/');
   if (idx <= 0) {
     return '/';
   }
-  return trimmed.slice(0, idx);
+  return normalized.slice(0, idx);
 }
 
-/** Splits an absolute remote path into clickable breadcrumb segments preserving UTF-8 and spaces. */
+/** Splits a remote path into normalized clickable breadcrumb segments preserving UTF-8 and spaces. */
 export function buildBreadcrumbs(remotePath: string): BreadcrumbSegment[] {
+  const normalized = normalizeRemotePath(remotePath);
   const segments: BreadcrumbSegment[] = [{ label: '/', path: '/' }];
-  const parts = remotePath.split('/').filter((segment) => segment.length > 0);
+  if (normalized === '/') {
+    return segments;
+  }
+  const parts = normalized.slice(1).split('/');
   let cumulative = '';
   for (const part of parts) {
     cumulative += `/${part}`;

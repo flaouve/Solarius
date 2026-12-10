@@ -13,6 +13,12 @@ import {
 } from '../../lib/ipc';
 import { useVaultStore } from '../../stores/vaultStore';
 import { SftpBrowser } from './SftpBrowser';
+import {
+  buildBreadcrumbs,
+  joinRemotePath,
+  normalizeRemotePath,
+  parentRemoteDir,
+} from './sftpUtils';
 
 const { mockDialogOpen, mockDialogSave } = vi.hoisted(() => ({
   mockDialogOpen: vi.fn(),
@@ -519,5 +525,349 @@ describe('SftpBrowser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'root' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('İzin reddedildi');
+  });
+
+  it('normalizes remote POSIX paths with dot and dotdot segments across path helpers', () => {
+    expect(normalizeRemotePath('/srv/../srv/rapor şğıöü/.')).toBe('/srv/rapor şğıöü');
+    expect(normalizeRemotePath('/foo/bar/..')).toBe('/foo');
+    expect(normalizeRemotePath('/foo/..')).toBe('/');
+    expect(normalizeRemotePath('/../../..')).toBe('/');
+    expect(normalizeRemotePath('///foo//./bar///')).toBe('/foo/bar');
+    expect(parentRemoteDir('/foo/..')).toBe('/');
+    expect(parentRemoteDir('/srv/../srv/rapor şğıöü/.')).toBe('/srv');
+    expect(joinRemotePath('/srv/../srv/rapor şğıöü/.', '../rapor şğıöü/dosya.txt')).toBe(
+      '/srv/rapor şğıöü/dosya.txt',
+    );
+    expect(buildBreadcrumbs('/foo/bar/..')).toEqual([
+      { label: '/', path: '/' },
+      { label: 'foo', path: '/foo' },
+    ]);
+    expect(buildBreadcrumbs('/srv/../srv/rapor şğıöü/.')).toEqual([
+      { label: '/', path: '/' },
+      { label: 'srv', path: '/srv' },
+      { label: 'rapor şğıöü', path: '/srv/rapor şğıöü' },
+    ]);
+  });
+
+  it('filters dot/dotdot and invalid entries from table and collapses unnormalized paths in breadcrumbs and parent navigation', async () => {
+    const rootWithDots: RemoteFileEntry[] = [
+      {
+        name: '.',
+        path: '/.',
+        is_dir: true,
+        is_symlink: false,
+        size: 0,
+        permissions: 0o40755,
+        modified_unix: 1700000000,
+      },
+      {
+        name: '..',
+        path: '/..',
+        is_dir: true,
+        is_symlink: false,
+        size: 0,
+        permissions: 0o40755,
+        modified_unix: 1700000000,
+      },
+      {
+        name: '',
+        path: '/',
+        is_dir: false,
+        is_symlink: false,
+        size: 0,
+        permissions: 0o100644,
+        modified_unix: 1700000000,
+      },
+      {
+        name: 'invalid/slash',
+        path: '/invalid/slash',
+        is_dir: false,
+        is_symlink: false,
+        size: 12,
+        permissions: 0o100644,
+        modified_unix: 1700000000,
+      },
+      {
+        name: 'rapor şğıöü',
+        path: '/srv/../srv/rapor şğıöü/.',
+        is_dir: true,
+        is_symlink: false,
+        size: 0,
+        permissions: 0o40755,
+        modified_unix: 1700000000,
+      },
+      {
+        name: 'valid.txt',
+        path: '/valid.txt',
+        is_dir: false,
+        is_symlink: false,
+        size: 42,
+        permissions: 0o100644,
+        modified_unix: 1700000000,
+      },
+    ];
+
+    const subWithDots: RemoteFileEntry[] = [
+      {
+        name: '.',
+        path: '/srv/rapor şğıöü/.',
+        is_dir: true,
+        is_symlink: false,
+        size: 0,
+        permissions: 0o40755,
+        modified_unix: 1700000000,
+      },
+      {
+        name: '..',
+        path: '/srv/rapor şğıöü/..',
+        is_dir: true,
+        is_symlink: false,
+        size: 0,
+        permissions: 0o40755,
+        modified_unix: 1700000000,
+      },
+      {
+        name: 'ozet.csv',
+        path: '/srv/../srv/rapor şğıöü/./ozet.csv',
+        is_dir: false,
+        is_symlink: false,
+        size: 128,
+        permissions: 0o100644,
+        modified_unix: 1700000100,
+      },
+    ];
+
+    const sftpListDir = vi.fn(async (_sftpId: string, path: string) => {
+      if (path === '/') return rootWithDots;
+      if (path === '/srv/rapor şğıöü') return subWithDots;
+      if (path === '/srv') return [];
+      return [];
+    });
+
+    setIpcClient(createMockIpc({ sftpListDir }));
+    render(<SftpBrowser />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^connect$/i }));
+    await screen.findByText('valid.txt');
+
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    expect(within(table).queryByRole('button', { name: '.' })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('button', { name: '..' })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('button', { name: /rename \./i })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('button', { name: /delete \.\./i })).not.toBeInTheDocument();
+    expect(within(table).queryByText('invalid/slash')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'rapor şğıöü' }));
+    await waitFor(() => {
+      expect(sftpListDir).toHaveBeenCalledWith('sftp-1', '/srv/rapor şğıöü');
+    });
+    expect(await screen.findByText('ozet.csv')).toBeInTheDocument();
+
+    const breadcrumbNav = screen.getByRole('navigation', { name: /breadcrumb/i });
+    const crumbButtons = within(breadcrumbNav).getAllByRole('button');
+    expect(crumbButtons.map((btn) => btn.textContent)).toEqual(['/', 'srv', 'rapor şğıöü']);
+
+    fireEvent.click(screen.getByRole('button', { name: /up to parent directory/i }));
+    await waitFor(() => {
+      expect(sftpListDir).toHaveBeenLastCalledWith('sftp-1', '/srv');
+    });
+  });
+
+  it('rejects dot and dotdot names in NewFolderModal and RenameModal', async () => {
+    const sftpListDir = vi.fn().mockResolvedValue(ROOT_ENTRIES);
+    const sftpMkdir = vi.fn().mockResolvedValue(undefined);
+    const sftpRename = vi.fn().mockResolvedValue(undefined);
+
+    setIpcClient(createMockIpc({ sftpListDir, sftpMkdir, sftpRename }));
+    render(<SftpBrowser />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^connect$/i }));
+    await screen.findByText('notlarım şğıöüç.txt');
+
+    fireEvent.click(screen.getByRole('button', { name: /new folder/i }));
+    const mkdirDialog = await screen.findByRole('dialog');
+    const folderInput = within(mkdirDialog).getByLabelText(/folder name/i);
+
+    fireEvent.change(folderInput, { target: { value: '.' } });
+    fireEvent.click(within(mkdirDialog).getByRole('button', { name: /create folder/i }));
+    expect(within(mkdirDialog).getByText(/cannot be '\.' or '\.\.'/i)).toBeInTheDocument();
+    expect(sftpMkdir).not.toHaveBeenCalled();
+
+    fireEvent.change(folderInput, { target: { value: ' .. ' } });
+    fireEvent.click(within(mkdirDialog).getByRole('button', { name: /create folder/i }));
+    expect(within(mkdirDialog).getByText(/cannot be '\.' or '\.\.'/i)).toBeInTheDocument();
+    expect(sftpMkdir).not.toHaveBeenCalled();
+
+    fireEvent.click(within(mkdirDialog).getByRole('button', { name: /cancel/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /rename notlarım şğıöüç\.txt/i }));
+    const renameDialog = await screen.findByRole('dialog');
+    const renameInput = within(renameDialog).getByLabelText(/new name/i);
+
+    fireEvent.change(renameInput, { target: { value: '.' } });
+    fireEvent.click(within(renameDialog).getByRole('button', { name: /^rename$/i }));
+    expect(within(renameDialog).getByText(/cannot be '\.' or '\.\.'/i)).toBeInTheDocument();
+    expect(sftpRename).not.toHaveBeenCalled();
+
+    fireEvent.change(renameInput, { target: { value: '..' } });
+    fireEvent.click(within(renameDialog).getByRole('button', { name: /^rename$/i }));
+    expect(within(renameDialog).getByText(/cannot be '\.' or '\.\.'/i)).toBeInTheDocument();
+    expect(sftpRename).not.toHaveBeenCalled();
+  });
+
+  it('shows an error toast without unhandled rejection when native open or save dialogs reject', async () => {
+    const sftpListDir = vi.fn().mockResolvedValue(ROOT_ENTRIES);
+    const sftpUpload = vi.fn();
+    const sftpDownload = vi.fn();
+
+    mockDialogOpen.mockRejectedValueOnce(new Error('XDG portal open unavailable'));
+    mockDialogSave.mockRejectedValueOnce(new Error('XDG portal save unavailable'));
+
+    setIpcClient(createMockIpc({ sftpListDir, sftpUpload, sftpDownload }));
+    render(<SftpBrowser />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^connect$/i }));
+    await screen.findByText('notlarım şğıöüç.txt');
+
+    fireEvent.click(screen.getByRole('button', { name: /upload/i }));
+    const openAlert = await screen.findByRole('alert');
+    expect(openAlert).toHaveTextContent('XDG portal open unavailable');
+    expect(sftpUpload).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /download notlarım şğıöüç\.txt/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('XDG portal save unavailable');
+    });
+    expect(sftpDownload).not.toHaveBeenCalled();
+  });
+
+  it('preserves completed status when sftpCancelTransfer returns false and cancels transferring item when it returns true', async () => {
+    const sftpListDir = vi.fn().mockResolvedValue(ROOT_ENTRIES);
+
+    const pendingUploads: Array<{
+      transferId: string;
+      onProgress: (p: TransferProgress) => void;
+      resolve: (id: string) => void;
+    }> = [];
+
+    const sftpUpload = vi.fn(
+      (
+        _sftpId: string,
+        _localPath: string,
+        _remotePath: string,
+        onProgress: (p: TransferProgress) => void,
+        transferId?: string,
+      ) => {
+        const id = transferId ?? `tr-${pendingUploads.length + 1}`;
+        onProgress({
+          transfer_id: id,
+          direction: 'upload',
+          bytes_transferred: 50,
+          total_bytes: 100,
+          done: false,
+        });
+        return new Promise<string>((resolve) => {
+          pendingUploads.push({ transferId: id, onProgress, resolve });
+        });
+      },
+    );
+
+    let resolveFirstCancel!: (cancelled: boolean) => void;
+    const sftpCancelTransfer = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveFirstCancel = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    mockDialogOpen
+      .mockResolvedValueOnce('/tmp/race-complete.bin')
+      .mockResolvedValueOnce('/tmp/false-cancel.bin')
+      .mockResolvedValueOnce('/tmp/active-cancel.bin');
+
+    setIpcClient(createMockIpc({ sftpListDir, sftpUpload, sftpCancelTransfer }));
+    render(<SftpBrowser />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^connect$/i }));
+    await screen.findByText('notlarım şğıöüç.txt');
+
+    // First upload: cancel races with completion and backend returns false
+    fireEvent.click(screen.getByRole('button', { name: /upload/i }));
+    await screen.findByText('race-complete.bin');
+    fireEvent.click(screen.getByRole('button', { name: /cancel transfer race-complete\.bin/i }));
+    await waitFor(() => {
+      expect(sftpCancelTransfer).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      const first = pendingUploads[0];
+      first.onProgress({
+        transfer_id: first.transferId,
+        direction: 'upload',
+        bytes_transferred: 100,
+        total_bytes: 100,
+        done: true,
+      });
+      first.resolve(first.transferId);
+    });
+    expect(
+      await screen.findByRole('progressbar', { name: 'race-complete.bin Completed' }),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      resolveFirstCancel(false);
+    });
+    expect(
+      screen.getByRole('progressbar', { name: 'race-complete.bin Completed' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('progressbar', { name: 'race-complete.bin Cancelled' }),
+    ).not.toBeInTheDocument();
+
+    // Second upload: sftpCancelTransfer returns false while transferring -> stays Transferring, then completes
+    fireEvent.click(screen.getByRole('button', { name: /upload/i }));
+    await screen.findByText('false-cancel.bin');
+    fireEvent.click(screen.getByRole('button', { name: /cancel transfer false-cancel\.bin/i }));
+    await waitFor(() => {
+      expect(sftpCancelTransfer).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      screen.getByRole('progressbar', { name: 'false-cancel.bin Transferring' }),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      const second = pendingUploads[1];
+      second.onProgress({
+        transfer_id: second.transferId,
+        direction: 'upload',
+        bytes_transferred: 100,
+        total_bytes: 100,
+        done: true,
+      });
+      second.resolve(second.transferId);
+    });
+    expect(
+      await screen.findByRole('progressbar', { name: 'false-cancel.bin Completed' }),
+    ).toBeInTheDocument();
+
+    // Third upload: sftpCancelTransfer returns true -> transitions from Transferring to Cancelled
+    fireEvent.click(screen.getByRole('button', { name: /upload/i }));
+    await screen.findByText('active-cancel.bin');
+    fireEvent.click(screen.getByRole('button', { name: /cancel transfer active-cancel\.bin/i }));
+    await waitFor(() => {
+      expect(sftpCancelTransfer).toHaveBeenCalledTimes(3);
+    });
+    expect(
+      await screen.findByRole('progressbar', { name: 'active-cancel.bin Cancelled' }),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      pendingUploads[2].resolve(pendingUploads[2].transferId);
+    });
   });
 });

@@ -69,6 +69,27 @@ function ModalFrame({ titleId, title, icon, onClose, children }: ModalFrameProps
   );
 }
 
+type EntryNameValidationErrorKey =
+  | 'sftp.modals.errors.nameRequired'
+  | 'sftp.modals.errors.nameInvalidSlash'
+  | 'sftp.modals.errors.nameInvalidDot';
+
+function validateRemoteEntryName(
+  rawName: string,
+): { valid: true; trimmed: string } | { valid: false; errorKey: EntryNameValidationErrorKey } {
+  const trimmed = rawName.trim();
+  if (!trimmed) {
+    return { valid: false, errorKey: 'sftp.modals.errors.nameRequired' };
+  }
+  if (trimmed.includes('/')) {
+    return { valid: false, errorKey: 'sftp.modals.errors.nameInvalidSlash' };
+  }
+  if (trimmed === '.' || trimmed === '..') {
+    return { valid: false, errorKey: 'sftp.modals.errors.nameInvalidDot' };
+  }
+  return { valid: true, trimmed };
+}
+
 function NewFolderModal({
   onClose,
   onConfirm,
@@ -86,18 +107,14 @@ function NewFolderModal({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setError(t('sftp.modals.errors.nameRequired'));
-      return;
-    }
-    if (trimmed.includes('/')) {
-      setError(t('sftp.modals.errors.nameInvalidSlash'));
+    const result = validateRemoteEntryName(name);
+    if (!result.valid) {
+      setError(t(result.errorKey));
       return;
     }
     setSubmitting(true);
     try {
-      await onConfirm(trimmed);
+      await onConfirm(result.trimmed);
     } finally {
       setSubmitting(false);
     }
@@ -173,22 +190,18 @@ function RenameModal({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    const trimmed = name.trim();
-    if (!trimmed) {
-      setError(t('sftp.modals.errors.nameRequired'));
+    const result = validateRemoteEntryName(name);
+    if (!result.valid) {
+      setError(t(result.errorKey));
       return;
     }
-    if (trimmed.includes('/')) {
-      setError(t('sftp.modals.errors.nameInvalidSlash'));
-      return;
-    }
-    if (trimmed === entry.name) {
+    if (result.trimmed === entry.name) {
       onClose();
       return;
     }
     setSubmitting(true);
     try {
-      await onConfirm(entry, trimmed);
+      await onConfirm(entry, result.trimmed);
     } finally {
       setSubmitting(false);
     }

@@ -182,6 +182,7 @@
       "errors": {
         "nameRequired": "Name cannot be empty.",
         "nameInvalidSlash": "Name cannot contain '/' characters.",
+        "nameInvalidDot": "Name cannot be '.' or '..'.",
         "modeInvalid": "Enter a valid octal permission mode between 000 and 7777."
       }
     },
