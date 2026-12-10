@@ -6,6 +6,7 @@ const ERROR_KEY_MAP: Partial<Record<SolariusErrorKind, string>> = {
   security_key_failed: 'vault.errors.securityKeyFailed',
   vault_already_exists: 'vault.errors.vaultAlreadyExists',
   vault_not_found: 'vault.errors.vaultNotFound',
+  vault_format: 'vault.errors.vaultFormat',
 };
 
 /** Maps a vault IPC error to a localized, user-facing message. */

@@ -1,10 +1,21 @@
 import { type FormEvent, useId, useState } from 'react';
-import { KeyRound, Monitor, Moon, Shield, Sun, Terminal } from 'lucide-react';
+import {
+  Download,
+  FileArchive,
+  KeyRound,
+  Monitor,
+  Moon,
+  Shield,
+  Sun,
+  Terminal,
+  Upload,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatIpcError } from '../../lib/ipc';
 import type { SupportedLanguage } from '../../i18n';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useVaultStore } from '../../stores/vaultStore';
+import { PortabilityModal, type PortabilityModalMode } from '../vault/PortabilityModal';
 import { RecoveryKeyModal } from '../vault/RecoveryKeyModal';
 
 /** Settings view for theme, language, terminal font/size, auto-lock, and FIDO2 enrollment. */
@@ -29,6 +40,7 @@ export function SettingsView() {
   const [enrolling, setEnrolling] = useState(false);
   const [enrollError, setEnrollError] = useState<string | null>(null);
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
+  const [portabilityMode, setPortabilityMode] = useState<PortabilityModalMode | null>(null);
 
   const fontFamilyId = useId();
   const fontSizeId = useId();
@@ -270,12 +282,50 @@ export function SettingsView() {
             )}
           </div>
         </section>
+
+        <section className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <FileArchive className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            <h2 className="text-sm font-semibold">{t('settings.portability.title')}</h2>
+          </div>
+
+          <p className="text-xs text-[var(--text-secondary)]">
+            {t('settings.portability.description')}
+          </p>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setPortabilityMode('export')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t('settings.portability.exportButton')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPortabilityMode('import')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t('settings.portability.importButton')}</span>
+            </button>
+          </div>
+        </section>
       </div>
 
       {recoveryKey && (
         <RecoveryKeyModal
           recoveryKey={recoveryKey}
           onClose={() => setRecoveryKey(null)}
+        />
+      )}
+
+      {portabilityMode && (
+        <PortabilityModal
+          key={portabilityMode}
+          initialMode={portabilityMode}
+          onClose={() => setPortabilityMode(null)}
         />
       )}
     </div>

@@ -261,6 +261,61 @@
       "fido2EnrolledKeys": "Kayıtlı Anahtarlar",
       "fido2NoKeys": "Kayıtlı donanım güvenlik anahtarı yok.",
       "fido2LabelRequired": "Lütfen güvenlik anahtarınız için bir etiket girin."
+    },
+    "portability": {
+      "title": "Kasa Taşınabilirliği (.solarius)",
+      "description": "Kasanızın şifreli .solarius yedeğini dışa aktarın veya başka bir .solarius dosyasından sunucuları, grupları ve SSH anahtarlarını içe aktarın.",
+      "exportButton": ".solarius Dışa Aktar",
+      "importButton": ".solarius İçe Aktar"
+    }
+  },
+  "portability": {
+    "title": "Kasa Taşınabilirliği",
+    "tabs": {
+      "export": "Dışa Aktar",
+      "import": "İçe Aktar"
+    },
+    "export": {
+      "description": "Tüm sunucular, gruplar, SSH anahtarları ve bilinen sunucular dahil kasanızın şifreli bir .solarius kopyasını kaydedin.",
+      "destinationLabel": "Hedef dosya",
+      "destinationNone": "Henüz hedef seçilmedi",
+      "chooseAndExport": "Hedef seç ve dışa aktar",
+      "exporting": "Kasa dışa aktarılıyor...",
+      "success": "Kasa başarıyla dışa aktarıldı: {{path}}"
+    },
+    "import": {
+      "description": "Şifreli bir .solarius yedeğinden sunucuları, grupları, SSH anahtarlarını ve bilinen sunucuları içe aktarın.",
+      "fileLabel": "Kaynak .solarius dosyası",
+      "fileNone": "Dosya seçilmedi",
+      "chooseFile": ".solarius dosyası seç...",
+      "passwordLabel": "Kaynak kasa parolası",
+      "passwordPlaceholder": ".solarius dosyası için parolayı girin",
+      "fido2Hint": "Yedek bir donanım güvenlik anahtarı (FIDO2) kullanıyorsa, içe aktarma sırasında anahtarınıza dokunmanız istenecektir.",
+      "modeLabel": "İçe aktarma modu",
+      "modes": {
+        "merge": {
+          "label": "Birleştir",
+          "description": "Mevcut kayıtları korur ve içe aktarılan sunucu, grup ve anahtarları ekler. Çakışan sunucu adlarına (Imported) eklenir."
+        },
+        "replace": {
+          "label": "Değiştir",
+          "description": "Etkin kasa içeriğinin tamamını içe aktarılan dosyadaki kayıtlarla değiştirir."
+        }
+      },
+      "replaceWarning": "Uyarı: Değiştir modu, mevcut tüm kasa sunucularının, gruplarının, SSH anahtarlarının ve bilinen sunucuların üzerine seçilen .solarius dosyasının içeriğini kalıcı olarak yazacaktır.",
+      "submit": "Kasayı içe aktar",
+      "importing": "Kasa içe aktarılıyor...",
+      "successTitle": "İçe aktarma tamamlandı",
+      "report": {
+        "addedHosts": "Eklenen sunucular",
+        "renamedHosts": "Yeniden adlandırılan sunucular",
+        "addedKeys": "Eklenen SSH anahtarları",
+        "addedGroups": "Eklenen gruplar"
+      }
+    },
+    "errors": {
+      "fileRequired": "Lütfen içe aktarılacak bir .solarius dosyası seçin.",
+      "passwordRequired": "Lütfen seçilen .solarius dosyası için parolayı girin."
     }
   },
   "vault": {
@@ -309,7 +364,8 @@
       "securityKeyRequired": "Donanım güvenlik anahtarı algılanamadı. YubiKey'inizi takıp tekrar deneyin.",
       "securityKeyFailed": "Güvenlik anahtarı doğrulaması başarısız oldu. YubiKey'inize dokunup tekrar deneyin.",
       "vaultAlreadyExists": "Bu konumda zaten bir kasa mevcut.",
-      "vaultNotFound": "Bu konumda kasa bulunamadı."
+      "vaultNotFound": "Bu konumda kasa bulunamadı.",
+      "vaultFormat": "Seçilen .solarius dosyası bozuk veya geçersiz bir biçime sahip."
     }
   }
 }
