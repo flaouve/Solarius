@@ -130,8 +130,78 @@
   },
   "sftp": {
     "title": "SFTP Dosya Aktarımı",
-    "subtitle": "Çift panelli SFTP dosya tarayıcısı ve aktarım kuyruğu",
-    "phase5Note": "SFTP dosya aktarımı Faz 5'te kullanılabilir olacaktır."
+    "subtitle": "SSH üzerinden uzak dizinlere göz atın ve güvenli dosya aktarımı yapın",
+    "hostLabel": "Sunucu",
+    "selectHost": "Bir sunucu seçin...",
+    "noHosts": "Kasada kullanılabilir sunucu yok.",
+    "connect": "Bağlan",
+    "connecting": "Bağlanıyor...",
+    "disconnect": "Bağlantıyı Kes",
+    "refresh": "Yenile",
+    "connectedStatus": "Bağlı",
+    "disconnectedState": "Bir SFTP sunucusuna bağlı değil",
+    "disconnectedHint": "Uzak dosyalara göz atmak için yukarıdan bir sunucu seçip Bağlan'a tıklayın.",
+    "breadcrumbLabel": "Uzak yol izleme çubuğu",
+    "upDirectory": "Üst dizine çık",
+    "actions": {
+      "upload": "Yükle",
+      "download": "İndir",
+      "newFolder": "Yeni Klasör",
+      "rename": "Yeniden Adlandır",
+      "chmod": "İzinler",
+      "delete": "Sil"
+    },
+    "table": {
+      "name": "Ad",
+      "size": "Boyut",
+      "permissions": "İzinler",
+      "modified": "Değiştirilme",
+      "actions": "İşlemler",
+      "emptyDir": "Bu dizin boş.",
+      "dirsFirst": "Önce dizinler",
+      "symlinkBadge": "Sembolik Bağ",
+      "folderBadge": "Klasör"
+    },
+    "modals": {
+      "newFolderTitle": "Yeni Klasör",
+      "folderNameLabel": "Klasör adı",
+      "folderNamePlaceholder": "ör. yedekler",
+      "createFolder": "Klasör Oluştur",
+      "renameTitle": "Öğeyi Yeniden Adlandır",
+      "newNameLabel": "Yeni ad",
+      "renameSubmit": "Yeniden Adlandır",
+      "chmodTitle": "İzinleri Değiştir",
+      "modeLabel": "Sekizli mod (000–7777)",
+      "modeHint": "3 veya 4 sekizli rakam girin, ör. 755 veya 0644.",
+      "modePreview": "Sembolik önizleme",
+      "chmodSubmit": "İzinleri Uygula",
+      "deleteTitle": "Öğeyi Sil",
+      "deleteConfirm": "\"{{name}}\" öğesini silmek istediğinizden emin misiniz?",
+      "deleteDirNote": "Dizinlerin kaldırılabilmesi için boş olması gerekir.",
+      "deleteSubmit": "Sil",
+      "errors": {
+        "nameRequired": "Ad boş olamaz.",
+        "nameInvalidSlash": "Ad '/' karakteri içeremez.",
+        "modeInvalid": "000 ile 7777 arasında geçerli bir sekizli izin modu girin."
+      }
+    },
+    "transfers": {
+      "title": "Aktarımlar",
+      "upload": "Yükleme",
+      "download": "İndirme",
+      "transferring": "Aktarılıyor",
+      "completed": "Tamamlandı",
+      "cancelled": "İptal Edildi",
+      "error": "Başarısız",
+      "cancel": "Aktarımı iptal et",
+      "dismiss": "Kapat",
+      "clearCompleted": "Tamamlananları temizle"
+    },
+    "errors": {
+      "permissionDenied": "İzin reddedildi: {{message}}",
+      "connectionFailed": "SFTP bağlantısı başarısız: {{message}}",
+      "operationFailed": "SFTP işlemi başarısız: {{message}}"
+    }
   },
   "terminal": {
     "emptyTitle": "Etkin terminal oturumu yok",

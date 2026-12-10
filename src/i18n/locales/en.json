@@ -130,8 +130,78 @@
   },
   "sftp": {
     "title": "SFTP File Transfer",
-    "subtitle": "Dual-pane SFTP file browser and transfer queue",
-    "phase5Note": "SFTP file transfer will be available in Phase 5."
+    "subtitle": "Browse remote directories and transfer files securely over SSH",
+    "hostLabel": "Host",
+    "selectHost": "Select a host...",
+    "noHosts": "No hosts available in vault.",
+    "connect": "Connect",
+    "connecting": "Connecting...",
+    "disconnect": "Disconnect",
+    "refresh": "Refresh",
+    "connectedStatus": "Connected",
+    "disconnectedState": "Not connected to an SFTP host",
+    "disconnectedHint": "Choose a host above and click Connect to browse remote files.",
+    "breadcrumbLabel": "Remote path breadcrumbs",
+    "upDirectory": "Up to parent directory",
+    "actions": {
+      "upload": "Upload",
+      "download": "Download",
+      "newFolder": "New Folder",
+      "rename": "Rename",
+      "chmod": "Permissions",
+      "delete": "Delete"
+    },
+    "table": {
+      "name": "Name",
+      "size": "Size",
+      "permissions": "Permissions",
+      "modified": "Modified",
+      "actions": "Actions",
+      "emptyDir": "This directory is empty.",
+      "dirsFirst": "Directories first",
+      "symlinkBadge": "Symlink",
+      "folderBadge": "Folder"
+    },
+    "modals": {
+      "newFolderTitle": "New Folder",
+      "folderNameLabel": "Folder name",
+      "folderNamePlaceholder": "e.g. backups",
+      "createFolder": "Create Folder",
+      "renameTitle": "Rename Item",
+      "newNameLabel": "New name",
+      "renameSubmit": "Rename",
+      "chmodTitle": "Change Permissions",
+      "modeLabel": "Octal mode (000–7777)",
+      "modeHint": "Enter 3 or 4 octal digits, e.g. 755 or 0644.",
+      "modePreview": "Symbolic preview",
+      "chmodSubmit": "Apply Permissions",
+      "deleteTitle": "Delete Item",
+      "deleteConfirm": "Are you sure you want to delete \"{{name}}\"?",
+      "deleteDirNote": "Directories must be empty before they can be removed.",
+      "deleteSubmit": "Delete",
+      "errors": {
+        "nameRequired": "Name cannot be empty.",
+        "nameInvalidSlash": "Name cannot contain '/' characters.",
+        "modeInvalid": "Enter a valid octal permission mode between 000 and 7777."
+      }
+    },
+    "transfers": {
+      "title": "Transfers",
+      "upload": "Upload",
+      "download": "Download",
+      "transferring": "Transferring",
+      "completed": "Completed",
+      "cancelled": "Cancelled",
+      "error": "Failed",
+      "cancel": "Cancel transfer",
+      "dismiss": "Dismiss",
+      "clearCompleted": "Clear finished"
+    },
+    "errors": {
+      "permissionDenied": "Permission denied: {{message}}",
+      "connectionFailed": "SFTP connection failed: {{message}}",
+      "operationFailed": "SFTP operation failed: {{message}}"
+    }
   },
   "terminal": {
     "emptyTitle": "No active terminal sessions",

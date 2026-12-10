@@ -141,6 +141,16 @@ function createMockIpc(overrides: Partial<SolariusIpc> = {}): SolariusIpc {
     sshResize: vi.fn().mockResolvedValue(undefined),
     sshDisconnect: vi.fn().mockResolvedValue(undefined),
     sshAcceptHostKey: vi.fn().mockResolvedValue(undefined),
+    sftpOpen: vi.fn(),
+    sftpListDir: vi.fn().mockResolvedValue([]),
+    sftpMkdir: vi.fn().mockResolvedValue(undefined),
+    sftpRename: vi.fn().mockResolvedValue(undefined),
+    sftpDelete: vi.fn().mockResolvedValue(undefined),
+    sftpChmod: vi.fn().mockResolvedValue(undefined),
+    sftpUpload: vi.fn(),
+    sftpDownload: vi.fn(),
+    sftpCancelTransfer: vi.fn().mockResolvedValue(false),
+    sftpClose: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }

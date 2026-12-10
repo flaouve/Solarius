@@ -16,7 +16,10 @@ export type SolariusErrorKind =
   | 'ssh_auth_failed'
   | 'ssh_protocol'
   | 'session_not_found'
-  | 'invalid_input';
+  | 'invalid_input'
+  | 'sftp_permission_denied'
+  | 'sftp_error'
+  | 'transfer_cancelled';
 
 export interface SolariusError {
   kind: SolariusErrorKind;
@@ -165,6 +168,26 @@ export type TerminalEvent =
   | { event: 'host_key_prompt'; data: HostKeyPromptData }
   | { event: 'state_changed'; data: TerminalConnectionState };
 
+export interface RemoteFileEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  is_symlink: boolean;
+  size: number;
+  permissions: number | null;
+  modified_unix: number | null;
+}
+
+export type TransferDirection = 'upload' | 'download';
+
+export interface TransferProgress {
+  transfer_id: string;
+  direction: TransferDirection;
+  bytes_transferred: number;
+  total_bytes: number | null;
+  done: boolean;
+}
+
 export interface SolariusIpc {
   appInfo(): Promise<AppInfo>;
   vaultStatus(): Promise<VaultStatus>;
@@ -194,6 +217,28 @@ export interface SolariusIpc {
   sshResize(sessionId: string, cols: number, rows: number): Promise<void>;
   sshDisconnect(sessionId: string): Promise<void>;
   sshAcceptHostKey(requestId: string, accept: boolean): Promise<void>;
+  sftpOpen(hostId: string, onHostKeyPrompt?: (prompt: HostKeyPromptData) => void): Promise<string>;
+  sftpListDir(sftpId: string, path: string): Promise<RemoteFileEntry[]>;
+  sftpMkdir(sftpId: string, path: string): Promise<void>;
+  sftpRename(sftpId: string, oldPath: string, newPath: string): Promise<void>;
+  sftpDelete(sftpId: string, path: string): Promise<void>;
+  sftpChmod(sftpId: string, path: string, mode: number): Promise<void>;
+  sftpUpload(
+    sftpId: string,
+    localPath: string,
+    remotePath: string,
+    onProgress: (progress: TransferProgress) => void,
+    transferId?: string,
+  ): Promise<string>;
+  sftpDownload(
+    sftpId: string,
+    remotePath: string,
+    localPath: string,
+    onProgress: (progress: TransferProgress) => void,
+    transferId?: string,
+  ): Promise<string>;
+  sftpCancelTransfer(transferId: string): Promise<boolean>;
+  sftpClose(sftpId: string): Promise<void>;
 }
 
 const tauriIpc: SolariusIpc = {
@@ -226,6 +271,41 @@ const tauriIpc: SolariusIpc = {
   sshDisconnect: (sessionId) => invoke<void>('ssh_disconnect', { sessionId }),
   sshAcceptHostKey: (requestId, accept) =>
     invoke<void>('ssh_accept_host_key', { requestId, accept }),
+  sftpOpen: (hostId, onHostKeyPrompt) => {
+    const channel = new Channel<HostKeyPromptData>();
+    channel.onmessage = (prompt) => onHostKeyPrompt?.(prompt);
+    return invoke<string>('sftp_open', { hostId, onHostKeyPrompt: channel });
+  },
+  sftpListDir: (sftpId, path) => invoke<RemoteFileEntry[]>('sftp_list_dir', { sftpId, path }),
+  sftpMkdir: (sftpId, path) => invoke<void>('sftp_mkdir', { sftpId, path }),
+  sftpRename: (sftpId, oldPath, newPath) =>
+    invoke<void>('sftp_rename', { sftpId, oldPath, newPath }),
+  sftpDelete: (sftpId, path) => invoke<void>('sftp_delete', { sftpId, path }),
+  sftpChmod: (sftpId, path, mode) => invoke<void>('sftp_chmod', { sftpId, path, mode }),
+  sftpUpload: (sftpId, localPath, remotePath, onProgress, transferId) => {
+    const channel = new Channel<TransferProgress>();
+    channel.onmessage = onProgress;
+    return invoke<string>('sftp_upload', {
+      sftpId,
+      localPath,
+      remotePath,
+      transferId: transferId ?? null,
+      onProgress: channel,
+    });
+  },
+  sftpDownload: (sftpId, remotePath, localPath, onProgress, transferId) => {
+    const channel = new Channel<TransferProgress>();
+    channel.onmessage = onProgress;
+    return invoke<string>('sftp_download', {
+      sftpId,
+      remotePath,
+      localPath,
+      transferId: transferId ?? null,
+      onProgress: channel,
+    });
+  },
+  sftpCancelTransfer: (transferId) => invoke<boolean>('sftp_cancel_transfer', { transferId }),
+  sftpClose: (sftpId) => invoke<void>('sftp_close', { sftpId }),
 };
 
 export let ipc: SolariusIpc = tauriIpc;
