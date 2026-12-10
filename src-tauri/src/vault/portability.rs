@@ -8,7 +8,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::error::SolariusError;
 use crate::vault::crypto::{derive_argon2id_kek, unwrap_key};
 use crate::vault::format::read_vault_envelope;
-use crate::vault::manager::{decrypt_payload, VaultManager};
+use crate::vault::manager::{decrypt_payload, VaultManager, VaultStatus};
 use crate::vault::models::{HostAuthMethod, VaultPayload};
 
 /// Strategy for importing entries from an external `.solarius` vault file.
@@ -38,6 +38,19 @@ pub struct ImportReport {
 /// while preserving the active vault's encryption and key slots.
 pub async fn export_vault(manager: &VaultManager, dest_path: &Path) -> Result<(), SolariusError> {
     manager.export_to_path(dest_path).await
+}
+
+/// Imports an existing `.solarius` vault from `source_path` as the initial local vault
+/// when no vault exists yet at `manager.vault_path()`, unlocking it on success.
+pub async fn import_initial_vault(
+    manager: &VaultManager,
+    source_path: &Path,
+    password: &str,
+    recovery_key: Option<&str>,
+) -> Result<VaultStatus, SolariusError> {
+    manager
+        .import_initial(source_path, password, recovery_key)
+        .await
 }
 
 /// Imports entries from an external `.solarius` vault at `source_path` into the active unlocked vault.
@@ -504,5 +517,126 @@ mod tests {
         assert_eq!(existing.fingerprint_sha256, "SHA256:target-fp");
         let added = known.iter().find(|k| k.host == "10.0.0.2").unwrap();
         assert_eq!(added.fingerprint_sha256, "SHA256:new-fp");
+    }
+
+    #[tokio::test]
+    async fn import_initial_vault_rejects_when_vault_already_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let source_path = dir.path().join("source.solarius");
+        let target_path = dir.path().join("target.solarius");
+
+        let source_sk = Arc::new(MockSecurityKeyProvider::with_default_device("SourceMock"));
+        let source_mgr = VaultManager::new(source_path.clone(), source_sk);
+        source_mgr.create("source-pass").await.unwrap();
+
+        let target_sk = Arc::new(MockSecurityKeyProvider::with_default_device("TargetMock"));
+        let target_mgr = VaultManager::new(target_path, target_sk);
+        target_mgr.create("target-pass").await.unwrap();
+
+        let err = import_initial_vault(&target_mgr, &source_path, "source-pass", None)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, SolariusError::VaultAlreadyExists));
+    }
+
+    #[tokio::test]
+    async fn import_initial_vault_rejects_wrong_password_and_corrupt_file_leaving_target_nonexistent()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let source_path = dir.path().join("source.solarius");
+        let corrupt_path = dir.path().join("corrupt.solarius");
+        let target_path = dir.path().join("target.solarius");
+
+        let source_sk = Arc::new(MockSecurityKeyProvider::with_default_device("SourceMock"));
+        let source_mgr = VaultManager::new(source_path.clone(), source_sk);
+        source_mgr.create("source-pass").await.unwrap();
+
+        std::fs::write(&corrupt_path, b"not-a-valid-solarius-vault").unwrap();
+
+        let target_sk = Arc::new(MockSecurityKeyProvider::with_default_device("TargetMock"));
+        let target_mgr = VaultManager::new(target_path.clone(), target_sk);
+
+        let wrong_pw_err = import_initial_vault(&target_mgr, &source_path, "wrong-pass", None)
+            .await
+            .unwrap_err();
+        assert!(matches!(wrong_pw_err, SolariusError::InvalidCredentials(_)));
+        assert!(!target_path.exists());
+        assert!(!target_mgr.status().await.unwrap().exists);
+
+        let corrupt_err = import_initial_vault(&target_mgr, &corrupt_path, "source-pass", None)
+            .await
+            .unwrap_err();
+        assert!(matches!(corrupt_err, SolariusError::VaultFormat(_)));
+        assert!(!target_path.exists());
+        assert!(!target_mgr.status().await.unwrap().exists);
+    }
+
+    #[tokio::test]
+    async fn import_initial_vault_copies_valid_vault_and_unlocks() {
+        let dir = tempfile::tempdir().unwrap();
+        let source_path = dir.path().join("source.solarius");
+        let target_path = dir.path().join("target.solarius");
+
+        let host_id = Uuid::new_v4();
+        let source_sk = Arc::new(MockSecurityKeyProvider::with_default_device("SourceMock"));
+        let source_mgr = VaultManager::new(source_path.clone(), source_sk);
+        source_mgr.create("source-pass").await.unwrap();
+        source_mgr
+            .upsert_host(HostEntry {
+                id: host_id,
+                group_id: None,
+                label: "imported-host".into(),
+                hostname: "10.0.0.42".into(),
+                port: 22,
+                username: "admin".into(),
+                auth: HostAuthMethod::None,
+                notes: "backup".into(),
+                tags: vec!["prod".into()],
+            })
+            .await
+            .unwrap();
+
+        let target_sk = Arc::new(MockSecurityKeyProvider::with_default_device("TargetMock"));
+        let target_mgr = VaultManager::new(target_path.clone(), target_sk);
+
+        let status = import_initial_vault(&target_mgr, &source_path, "source-pass", None)
+            .await
+            .unwrap();
+        assert!(status.exists);
+        assert!(status.unlocked);
+        assert!(target_path.exists());
+
+        let hosts = target_mgr.list_hosts().await.unwrap();
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].id, host_id);
+        assert_eq!(hosts[0].label, "imported-host");
+
+        target_mgr.lock().await;
+        target_mgr.unlock_with_password("source-pass").await.unwrap();
+        assert!(target_mgr.status().await.unwrap().unlocked);
+    }
+
+    #[tokio::test]
+    async fn import_initial_vault_supports_recovery_key_for_fido2_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let source_path = dir.path().join("source-fido2.solarius");
+        let target_path = dir.path().join("target-fido2.solarius");
+
+        let source_sk = Arc::new(MockSecurityKeyProvider::with_default_device("SourceKey"));
+        let source_mgr = VaultManager::new(source_path.clone(), source_sk);
+        source_mgr.create("source-pass").await.unwrap();
+        let recovery_key = source_mgr.enroll_fido2("SourceKey").await.unwrap();
+
+        // Target has no matching hardware key enrolled, so recovery key is used.
+        let target_sk = Arc::new(MockSecurityKeyProvider::with_default_device("OtherKey"));
+        let target_mgr = VaultManager::new(target_path.clone(), target_sk);
+
+        let status = import_initial_vault(&target_mgr, &source_path, "", Some(&recovery_key))
+            .await
+            .unwrap();
+        assert!(status.exists);
+        assert!(status.unlocked);
+        assert!(status.fido2_enabled);
+        assert!(target_path.exists());
     }
 }

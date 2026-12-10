@@ -207,6 +207,11 @@ export interface SolariusIpc {
   vaultDeleteKey(id: string): Promise<void>;
   vaultExport(destPath: string): Promise<void>;
   vaultImport(sourcePath: string, sourcePassword: string, mode: ImportMode): Promise<ImportReport>;
+  vaultImportInitial(
+    sourcePath: string,
+    password: string,
+    recoveryKey?: string,
+  ): Promise<VaultStatus>;
   sshConnect(
     hostId: string,
     cols: number,
@@ -269,6 +274,12 @@ const tauriIpc: SolariusIpc = {
   vaultExport: (destPath) => invoke<void>('vault_export', { destPath }),
   vaultImport: (sourcePath, sourcePassword, mode) =>
     invoke<ImportReport>('vault_import', { sourcePath, sourcePassword, mode }),
+  vaultImportInitial: (sourcePath, password, recoveryKey) =>
+    invoke<VaultStatus>('vault_import_initial', {
+      sourcePath,
+      password,
+      recoveryKey: recoveryKey ?? null,
+    }),
   sshConnect: (hostId, cols, rows, onEvent) => {
     const channel = new Channel<TerminalEvent>();
     channel.onmessage = onEvent;

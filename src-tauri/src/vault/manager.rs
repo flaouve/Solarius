@@ -183,6 +183,78 @@ impl VaultManager {
         Ok(())
     }
 
+    /// Imports an existing `.solarius` vault file on first launch when no vault exists yet,
+    /// verifying credentials and decrypting before atomically writing to `vault_path`.
+    pub async fn import_initial(
+        &self,
+        source_path: &Path,
+        password: &str,
+        recovery_key: Option<&str>,
+    ) -> Result<VaultStatus, SolariusError> {
+        let mut guard = self.state.write().await;
+        if guard.is_some() || self.vault_path.exists() {
+            return Err(SolariusError::VaultAlreadyExists);
+        }
+
+        let (aad, header, ciphertext) = read_vault_envelope(source_path)?;
+
+        let (mek, argon2_kek) =
+            if let Some(rec_key) = recovery_key.map(str::trim).filter(|k| !k.is_empty()) {
+                let raw_recovery = parse_recovery_key(rec_key)?;
+                let recovery_slot = header.recovery_slot.as_ref().ok_or_else(|| {
+                    SolariusError::InvalidCredentials(
+                        "no recovery key configured for vault".to_string(),
+                    )
+                })?;
+                let rec_salt: [u8; 16] =
+                    decode_fixed_b64(&recovery_slot.salt_b64, "recovery_slot.salt_b64")?;
+                let rec_kek = derive_recovery_kek(&raw_recovery, &rec_salt)?;
+                let mek = unwrap_key(&rec_kek, &recovery_slot.wrapped_mek_b64).map_err(|_| {
+                    SolariusError::InvalidCredentials("invalid recovery key".to_string())
+                })?;
+                let wrapped_kek_b64 = header.wrapped_kek_b64.as_deref().ok_or_else(|| {
+                    SolariusError::VaultFormat(
+                        "missing wrapped_kek_b64 for recovery unlock".to_string(),
+                    )
+                })?;
+                let argon2_kek = unwrap_key(&mek, wrapped_kek_b64)?;
+                (mek, argon2_kek)
+            } else {
+                let salt = header.kdf.salt_bytes()?;
+                let argon2_kek = derive_argon2id_kek(password, &salt, &header.kdf)?;
+                let mek = if !header.fido2_slots.is_empty() {
+                    self.unwrap_mek_with_fido2(&header, &argon2_kek).await?
+                } else {
+                    let slot = header.password_slot.as_ref().ok_or_else(|| {
+                        SolariusError::VaultFormat(
+                            "vault has neither password nor FIDO2 slot".to_string(),
+                        )
+                    })?;
+                    unwrap_key(&argon2_kek, &slot.wrapped_mek_b64).map_err(|_| {
+                        SolariusError::InvalidCredentials("invalid master password".into())
+                    })?
+                };
+                (mek, argon2_kek)
+            };
+
+        let payload = decrypt_payload(&mek, &header, &ciphertext, &aad)?;
+        write_vault_file_atomic(&self.vault_path, &header, &payload, &mek)?;
+
+        let status = VaultStatus {
+            exists: true,
+            unlocked: true,
+            fido2_enabled: !header.fido2_slots.is_empty(),
+            fido2_keys: summarize_fido2_slots(&header),
+        };
+        *guard = Some(UnlockedVaultState {
+            header,
+            payload,
+            mek,
+            argon2_kek,
+        });
+        Ok(status)
+    }
+
     /// Unlocks the vault using the master password (and an enrolled FIDO2 key if 2FA is active).
     pub async fn unlock_with_password(&self, password: &str) -> Result<(), SolariusError> {
         let (aad, header, ciphertext) = read_vault_envelope(&self.vault_path)?;

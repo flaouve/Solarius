@@ -1,3 +1,4 @@
+import { open } from '@tauri-apps/plugin-dialog';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../i18n';
@@ -5,6 +6,10 @@ import type { SolariusError, VaultStatus } from '../../lib/ipc';
 import { useVaultStore, type VaultState } from '../../stores/vaultStore';
 import { RecoveryKeyModal } from './RecoveryKeyModal';
 import { VaultLockScreen } from './VaultLockScreen';
+
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  open: vi.fn(),
+}));
 
 function makeStatus(overrides: Partial<VaultStatus> = {}): VaultStatus {
   return {
@@ -25,6 +30,7 @@ function resetVaultStore(overrides: Partial<VaultState> = {}): void {
     loading: false,
     error: null,
     createVault: vi.fn().mockResolvedValue(undefined),
+    importInitialVault: vi.fn().mockResolvedValue(makeStatus({ exists: true, unlocked: true })),
     unlockVault: vi.fn().mockResolvedValue(undefined),
     unlockWithRecovery: vi.fn().mockResolvedValue(undefined),
     ...overrides,
@@ -74,6 +80,81 @@ describe('VaultLockScreen', () => {
     await waitFor(() => {
       expect(createVault).toHaveBeenCalledWith('correct-horse-battery');
     });
+  });
+
+  it('displays Create New Vault and Import Existing .solarius Vault options on first run and calls importInitialVault', async () => {
+    const importInitialVault = vi
+      .fn()
+      .mockResolvedValue(makeStatus({ exists: true, unlocked: true }));
+    vi.mocked(open).mockResolvedValue('/backups/my-vault.solarius');
+
+    resetVaultStore({
+      status: makeStatus({ exists: false, unlocked: false }),
+      importInitialVault,
+    });
+
+    render(<VaultLockScreen />);
+
+    expect(screen.getByRole('tab', { name: /create new vault/i })).toBeInTheDocument();
+    const importTab = screen.getByRole('tab', { name: /import existing \.solarius vault/i });
+    expect(importTab).toBeInTheDocument();
+
+    fireEvent.click(importTab);
+
+    fireEvent.click(screen.getByRole('button', { name: /choose \.solarius file/i }));
+    await waitFor(() => {
+      expect(open).toHaveBeenCalledWith({
+        multiple: false,
+        filters: [{ name: 'Solarius Vault', extensions: ['solarius'] }],
+      });
+    });
+    expect(screen.getByText('/backups/my-vault.solarius')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/master password/i), {
+      target: { value: 'backup-pass-123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /import & unlock vault/i }));
+
+    await waitFor(() => {
+      expect(importInitialVault).toHaveBeenCalledWith(
+        '/backups/my-vault.solarius',
+        'backup-pass-123',
+      );
+    });
+  });
+
+  it('surfaces first-run import errors cleanly without leaving setup broken', async () => {
+    const wrongPasswordError: SolariusError = {
+      kind: 'invalid_credentials',
+      message: 'Decryption failed',
+    };
+    const importInitialVault = vi.fn().mockRejectedValueOnce(wrongPasswordError);
+    const createVault = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(open).mockResolvedValue('/backups/my-vault.solarius');
+
+    resetVaultStore({
+      status: makeStatus({ exists: false, unlocked: false }),
+      importInitialVault,
+      createVault,
+    });
+
+    render(<VaultLockScreen />);
+
+    fireEvent.click(screen.getByRole('tab', { name: /import existing \.solarius vault/i }));
+    fireEvent.click(screen.getByRole('button', { name: /choose \.solarius file/i }));
+    await screen.findByText('/backups/my-vault.solarius');
+
+    fireEvent.change(screen.getByLabelText(/master password/i), {
+      target: { value: 'wrong-pass' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /import & unlock vault/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/incorrect master password/i);
+    expect(screen.getByText('/backups/my-vault.solarius')).toBeInTheDocument();
+
+    // Switching back to Create New Vault still works cleanly
+    fireEvent.click(screen.getByRole('tab', { name: /create new vault/i }));
+    expect(screen.getByRole('heading', { name: /create your vault/i })).toBeInTheDocument();
   });
 
   it('shows FIDO2 touch prompt when vault requires hardware key and allows switching to recovery key', async () => {

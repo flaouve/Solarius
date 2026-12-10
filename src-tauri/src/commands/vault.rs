@@ -9,7 +9,9 @@ use crate::error::SolariusError;
 use crate::state::AppState;
 use crate::vault::manager::VaultStatus;
 use crate::vault::models::{HostAuthMethod, HostEntry, HostGroup, SshKeyEntry, SshKeyKind};
-use crate::vault::portability::{export_vault, import_vault, ImportMode, ImportReport};
+use crate::vault::portability::{
+    export_vault, import_initial_vault, import_vault, ImportMode, ImportReport,
+};
 
 /// Masked authentication metadata for [`HostSummary`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -297,6 +299,25 @@ pub async fn vault_import(
         Path::new(&source_path),
         &source_password,
         mode,
+    )
+    .await
+}
+
+/// Imports an existing `.solarius` vault file on first launch when no vault exists yet.
+#[tauri::command]
+pub async fn vault_import_initial(
+    state: State<'_, AppState>,
+    source_path: String,
+    password: String,
+    recovery_key: Option<String>,
+) -> Result<VaultStatus, SolariusError> {
+    let password = Zeroizing::new(password);
+    let recovery_key = recovery_key.map(Zeroizing::new);
+    import_initial_vault(
+        state.vault(),
+        Path::new(&source_path),
+        &password,
+        recovery_key.as_deref().map(|s| s.as_str()),
     )
     .await
 }

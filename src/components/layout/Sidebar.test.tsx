@@ -26,6 +26,7 @@ function createMockIpc(overrides: Partial<SolariusIpc> = {}): SolariusIpc {
     vaultDeleteKey: vi.fn().mockResolvedValue(undefined),
     vaultExport: vi.fn(),
     vaultImport: vi.fn(),
+    vaultImportInitial: vi.fn(),
     sshConnect: vi.fn(),
     sshSendInput: vi.fn(),
     sshResize: vi.fn(),

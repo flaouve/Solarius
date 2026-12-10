@@ -63,6 +63,7 @@ pub fn run() {
             commands::vault::vault_delete_key,
             commands::vault::vault_export,
             commands::vault::vault_import,
+            commands::vault::vault_import_initial,
             commands::ssh::ssh_connect,
             commands::ssh::ssh_send_input,
             commands::ssh::ssh_resize,

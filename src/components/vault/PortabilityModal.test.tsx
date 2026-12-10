@@ -76,6 +76,7 @@ function createMockIpc(overrides: Partial<SolariusIpc> = {}): SolariusIpc {
       added_keys: 0,
       added_groups: 0,
     }),
+    vaultImportInitial: vi.fn(),
     sshConnect: vi.fn(),
     sshSendInput: vi.fn(),
     sshResize: vi.fn(),

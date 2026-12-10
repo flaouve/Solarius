@@ -378,7 +378,16 @@
       "confirmLabel": "Ana parolayı onaylayın",
       "confirmPlaceholder": "Ana parolanızı tekrar girin",
       "submit": "Kasa oluştur",
-      "creating": "Kasa oluşturuluyor..."
+      "creating": "Kasa oluşturuluyor...",
+      "tabCreate": "Yeni Kasa Oluştur",
+      "tabImport": "Mevcut .solarius Kasasını İçe Aktar",
+      "importTitle": "Mevcut kasayı içe aktar",
+      "importSubtitle": "Şifreli bir .solarius yedek dosyası seçin ve ana parolasını veya kurtarma anahtarını girin.",
+      "fileLabel": "Kasa yedek dosyası",
+      "chooseFile": ".solarius dosyası seç",
+      "noFileSelected": "Dosya seçilmedi",
+      "importSubmit": "Kasayı içe aktar ve aç",
+      "importing": "Kasa içe aktarılıyor..."
     },
     "unlock": {
       "title": "Kasa kilitli",
@@ -409,6 +418,7 @@
       "passwordRequired": "Lütfen bir ana parola girin.",
       "passwordMismatch": "Ana parolalar eşleşmiyor.",
       "recoveryRequired": "Lütfen kurtarma anahtarınızı girin.",
+      "sourceFileRequired": "Lütfen bir .solarius kasa dosyası seçin.",
       "invalidCredentials": "Hatalı ana parola. Lütfen tekrar deneyin.",
       "invalidRecoveryKey": "Geçersiz kurtarma anahtarı. Kodu kontrol edip tekrar deneyin.",
       "securityKeyRequired": "Donanım güvenlik anahtarı algılanamadı. YubiKey'inizi takıp tekrar deneyin.",

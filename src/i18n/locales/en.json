@@ -378,7 +378,16 @@
       "confirmLabel": "Confirm master password",
       "confirmPlaceholder": "Re-enter your master password",
       "submit": "Create vault",
-      "creating": "Creating vault..."
+      "creating": "Creating vault...",
+      "tabCreate": "Create New Vault",
+      "tabImport": "Import Existing .solarius Vault",
+      "importTitle": "Import existing vault",
+      "importSubtitle": "Select an encrypted .solarius backup file and enter its master password or recovery key.",
+      "fileLabel": "Vault backup file",
+      "chooseFile": "Choose .solarius file",
+      "noFileSelected": "No file selected",
+      "importSubmit": "Import & unlock vault",
+      "importing": "Importing vault..."
     },
     "unlock": {
       "title": "Vault locked",
@@ -409,6 +418,7 @@
       "passwordRequired": "Please enter a master password.",
       "passwordMismatch": "Master passwords do not match.",
       "recoveryRequired": "Please enter your recovery key.",
+      "sourceFileRequired": "Please choose a .solarius vault file.",
       "invalidCredentials": "Incorrect master password. Please try again.",
       "invalidRecoveryKey": "Invalid recovery key. Check the code and try again.",
       "securityKeyRequired": "No hardware security key detected. Insert your YubiKey and try again.",
