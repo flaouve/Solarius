@@ -18,6 +18,7 @@ export interface TerminalPaneProps {
   tabId: string;
   pane: SplitLeaf;
   isActive: boolean;
+  isTabVisible?: boolean;
   onFocus?: () => void;
 }
 
@@ -34,12 +35,13 @@ function findLeafInTree(node: SplitNode, paneId: string): SplitLeaf | null {
 }
 
 /** Interactive xterm.js terminal pane with WebGL->Canvas fallback, debounced resize, and TOFU modal. */
-export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
+export function TerminalPane({ tabId, pane, isActive, isTabVisible = true, onFocus }: TerminalPaneProps) {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const runtimeRef = useRef<TerminalRuntime | null>(null);
+  const prevTabVisibleRef = useRef(isTabVisible);
 
   const [hostKeyModal, setHostKeyModal] = useState<HostKeyModalState | null>(null);
 
@@ -125,6 +127,7 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
         if (stateEvent.state === 'connecting') {
           store.setPaneStatus(pane.paneId, 'connecting');
         } else if (stateEvent.state === 'connected') {
+          runtime.wasConnected = true;
           store.setPaneStatus(pane.paneId, 'connected');
         } else if (stateEvent.state === 'disconnected') {
           runtime.pendingPromptRequestId = null;
@@ -140,6 +143,11 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
               port: meta.port,
               message: stateEvent.reason,
             });
+          } else if (
+            runtime.wasConnected &&
+            useSettingsStore.getState().autoCloseOnExit
+          ) {
+            void useWorkspaceStore.getState().closePane(tabId, pane.paneId);
           }
         }
       }
@@ -240,6 +248,34 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
       // Ignore fit errors when hidden.
     }
   }, [theme, fontFamily, fontSize]);
+
+  useEffect(() => {
+    const becameVisible = isTabVisible && !prevTabVisibleRef.current;
+    prevTabVisibleRef.current = isTabVisible;
+    if (!becameVisible) {
+      return;
+    }
+
+    const rafId = window.requestAnimationFrame(() => {
+      const runtime = runtimeRef.current;
+      if (!runtime || runtime.disposed) {
+        return;
+      }
+      try {
+        runtime.fitAddon.fit();
+      } catch {
+        // Ignore fit errors when container is not laid out yet.
+      }
+      runtime.term.refresh(0, Math.max(0, runtime.term.rows - 1));
+      if (isActive) {
+        runtime.term.focus();
+      }
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [isTabVisible, isActive]);
 
   function handleAcceptHostKey() {
     if (hostKeyModal?.mode !== 'prompt') {

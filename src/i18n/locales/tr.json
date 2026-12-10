@@ -296,7 +296,9 @@
     "terminal": {
       "title": "Terminal",
       "fontFamily": "Yazı Tipi Ailesi",
-      "fontSize": "Yazı Tipi Boyutu (px)"
+      "fontSize": "Yazı Tipi Boyutu (px)",
+      "autoCloseOnExit": "Kabuk çıkışında bölmeyi otomatik kapat",
+      "autoCloseOnExitHint": "Kabuk temiz bir şekilde sonlandığında (exit / Ctrl+D) terminal bölmelerini otomatik olarak kapat."
     },
     "security": {
       "title": "Kasa ve Güvenlik",

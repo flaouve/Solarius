@@ -35,6 +35,7 @@ export interface TerminalRuntime {
   webglAddon: WebglAddon | null;
   sessionId: string | null;
   connecting: boolean;
+  wasConnected: boolean;
   disposed: boolean;
   pendingPromptRequestId: string | null;
   hostKeyModal: HostKeyModalState | null;
@@ -121,6 +122,7 @@ export function getOrCreateTerminalRuntime(
     webglAddon,
     sessionId: null,
     connecting: false,
+    wasConnected: false,
     disposed: false,
     pendingPromptRequestId: null,
     hostKeyModal: null,

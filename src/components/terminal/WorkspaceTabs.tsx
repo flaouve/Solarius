@@ -161,12 +161,17 @@ export function WorkspaceTabs() {
               key={tab.tabId}
               role="tabpanel"
               data-testid={`workspace-tab-panel-${tab.tabId}`}
-              className={isSelected ? 'h-full w-full' : 'hidden'}
+              className={
+                isSelected
+                  ? 'absolute inset-0 visible opacity-100 z-10'
+                  : 'absolute inset-0 invisible opacity-0 pointer-events-none z-0'
+              }
             >
               <SplitPaneNode
                 tabId={tab.tabId}
                 node={tab.root}
                 activePaneId={tab.activePaneId}
+                isTabVisible={isSelected}
               />
             </div>
           );

@@ -11,6 +11,7 @@ export interface PersistedSettings {
   fontFamily: string;
   fontSize: number;
   autoLockMinutes: number;
+  autoCloseOnExit: boolean;
 }
 
 export interface SettingsState extends PersistedSettings {
@@ -22,6 +23,7 @@ export interface SettingsState extends PersistedSettings {
   setFontFamily: (fontFamily: string) => void;
   setFontSize: (fontSize: number) => void;
   setAutoLockMinutes: (minutes: number) => void;
+  setAutoCloseOnExit: (autoCloseOnExit: boolean) => void;
 }
 
 const STORAGE_KEY = 'solarius.settings';
@@ -33,6 +35,7 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
   fontSize: 14,
   autoLockMinutes: 15,
+  autoCloseOnExit: true,
 };
 
 function getSafeLocalStorage(): Storage | null {
@@ -99,6 +102,10 @@ function loadPersistedSettings(): PersistedSettings {
         typeof parsed.autoLockMinutes === 'number' && Number.isFinite(parsed.autoLockMinutes)
           ? Math.max(0, Math.floor(parsed.autoLockMinutes))
           : DEFAULT_SETTINGS.autoLockMinutes,
+      autoCloseOnExit:
+        typeof parsed.autoCloseOnExit === 'boolean'
+          ? parsed.autoCloseOnExit
+          : DEFAULT_SETTINGS.autoCloseOnExit,
     };
   } catch {
     return { ...DEFAULT_SETTINGS, customThemes: [] };
@@ -137,6 +144,7 @@ function pickPersisted(state: SettingsState): PersistedSettings {
     fontFamily: state.fontFamily,
     fontSize: state.fontSize,
     autoLockMinutes: state.autoLockMinutes,
+    autoCloseOnExit: state.autoCloseOnExit,
   };
 }
 
@@ -218,6 +226,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setAutoLockMinutes: (minutes) => {
     const clamped = Math.max(0, Math.floor(minutes));
     set({ autoLockMinutes: clamped });
+    savePersistedSettings(pickPersisted(get()));
+  },
+
+  setAutoCloseOnExit: (autoCloseOnExit) => {
+    set({ autoCloseOnExit });
     savePersistedSettings(pickPersisted(get()));
   },
 }));

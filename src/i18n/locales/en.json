@@ -296,7 +296,9 @@
     "terminal": {
       "title": "Terminal",
       "fontFamily": "Font Family",
-      "fontSize": "Font Size (px)"
+      "fontSize": "Font Size (px)",
+      "autoCloseOnExit": "Auto-close pane on shell exit",
+      "autoCloseOnExitHint": "Automatically close terminal panes when the shell exits cleanly (exit / Ctrl+D)."
     },
     "security": {
       "title": "Vault & Security",

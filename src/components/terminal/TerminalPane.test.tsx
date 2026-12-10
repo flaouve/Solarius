@@ -14,6 +14,7 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { type SplitLeaf, useWorkspaceStore } from '../../stores/workspaceStore';
 import { TerminalPane } from './TerminalPane';
 import { disposeAllTerminalRuntimes } from './terminalRegistry';
+import { WorkspaceTabs } from './WorkspaceTabs';
 
 const mockTerminalInstances: Array<{
   options: Record<string, unknown>;
@@ -25,6 +26,7 @@ const mockTerminalInstances: Array<{
   onData: ReturnType<typeof vi.fn>;
   dispose: ReturnType<typeof vi.fn>;
   focus: ReturnType<typeof vi.fn>;
+  refresh: ReturnType<typeof vi.fn>;
 }> = [];
 
 const mockFitAddonInstances: Array<{
@@ -62,6 +64,7 @@ vi.mock('@xterm/xterm', () => {
     onData = vi.fn(() => ({ dispose: vi.fn() }));
     dispose = vi.fn();
     focus = vi.fn();
+    refresh = vi.fn();
 
     constructor(options: Record<string, unknown> = {}) {
       this.options = { ...options };
@@ -508,5 +511,100 @@ describe('TerminalPane', () => {
     });
     expect(localPtySpawn).toHaveBeenCalledTimes(1);
     expect(localPtyClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps inactive tab mounted without display:none and refreshes/focuses when tab becomes visible', async () => {
+    const sshConnect = vi.fn().mockResolvedValue('session-tab-switch');
+    setIpcClient(createMockIpc({ sshConnect }));
+
+    const tab1 = useWorkspaceStore.getState().openTab('host-1', 'Tab One');
+    const tab2 = useWorkspaceStore.getState().openTab('host-2', 'Tab Two');
+
+    render(<WorkspaceTabs />);
+
+    await waitFor(() => {
+      expect(sshConnect).toHaveBeenCalledTimes(2);
+    });
+
+    const panel1 = screen.getByTestId(`workspace-tab-panel-${tab1}`);
+    const panel2 = screen.getByTestId(`workspace-tab-panel-${tab2}`);
+
+    expect(panel1).toHaveClass('invisible');
+    expect(panel1).not.toHaveClass('hidden');
+    expect(panel2).toHaveClass('visible');
+    expect(panel2).not.toHaveClass('hidden');
+
+    const term1 = mockTerminalInstances[0];
+    const fitAddon1 = mockFitAddonInstances[0];
+    term1.refresh.mockClear();
+    term1.focus.mockClear();
+    fitAddon1.fit.mockClear();
+
+    act(() => {
+      useWorkspaceStore.getState().setActiveTab(tab1);
+    });
+
+    await waitFor(() => {
+      expect(fitAddon1.fit).toHaveBeenCalled();
+      expect(term1.refresh).toHaveBeenCalledWith(0, Math.max(0, term1.rows - 1));
+      expect(term1.focus).toHaveBeenCalled();
+    });
+  });
+
+  it('auto-closes pane on clean exit after connected, but keeps pane open on connection error', async () => {
+    let capturedOnEvent: ((event: TerminalEvent) => void) | undefined;
+    const sshConnect = vi.fn().mockImplementation(async (_hostId, _cols, _rows, onEvent) => {
+      capturedOnEvent = onEvent;
+      return 'session-autoclose';
+    });
+    setIpcClient(createMockIpc({ sshConnect }));
+
+    const { tabId, leaf } = setupSingleTab('host-1');
+    const { unmount } = render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+
+    await waitFor(() => {
+      expect(sshConnect).toHaveBeenCalledTimes(1);
+    });
+
+    act(() => {
+      capturedOnEvent?.({ event: 'state_changed', data: { state: 'connected' } });
+    });
+
+    act(() => {
+      capturedOnEvent?.({ event: 'state_changed', data: { state: 'disconnected', reason: '' } });
+    });
+
+    await waitFor(() => {
+      expect(useWorkspaceStore.getState().tabs).toHaveLength(0);
+    });
+
+    unmount();
+    disposeAllTerminalRuntimes();
+
+    // Second case: disconnected with error without prior connected -> pane stays open
+    let capturedOnEvent2: ((event: TerminalEvent) => void) | undefined;
+    const sshConnect2 = vi.fn().mockImplementation(async (_hostId, _cols, _rows, onEvent) => {
+      capturedOnEvent2 = onEvent;
+      return 'session-err';
+    });
+    setIpcClient(createMockIpc({ sshConnect: sshConnect2 }));
+
+    const { tabId: tabId2, leaf: leaf2 } = setupSingleTab('host-2');
+    render(<TerminalPane tabId={tabId2} pane={leaf2} isActive={true} />);
+
+    await waitFor(() => {
+      expect(sshConnect2).toHaveBeenCalledTimes(1);
+    });
+
+    act(() => {
+      capturedOnEvent2?.({
+        event: 'state_changed',
+        data: { state: 'disconnected', reason: 'Connection refused' },
+      });
+    });
+
+    expect(useWorkspaceStore.getState().tabs).toHaveLength(1);
+    const remainingLeaf = useWorkspaceStore.getState().tabs[0].root as SplitLeaf;
+    expect(remainingLeaf.status).toBe('disconnected');
   });
 });
