@@ -1,6 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import {
+  executeShortcutAction,
+  matchesShortcut,
+  registerShortcutExecutor,
+  type ShortcutAction,
+} from '../../lib/keybindings';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { useVaultStore } from '../../stores/vaultStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { HostList } from '../hosts/HostList';
@@ -39,6 +46,83 @@ export function AppShell() {
     setActiveSection('terminal');
   }
 
+  useEffect(() => {
+    const GLOBAL_ACTIONS: readonly ShortcutAction[] = [
+      'newLocalTab',
+      'closeActivePane',
+      'splitHorizontal',
+      'splitVertical',
+      'nextTab',
+      'prevTab',
+      'toggleSidebar',
+    ];
+
+    const unregister = registerShortcutExecutor((action) => {
+      const ws = useWorkspaceStore.getState();
+      const activeTab = ws.tabs.find((tab) => tab.tabId === ws.activeTabId);
+
+      switch (action) {
+        case 'newLocalTab':
+          ws.openLocalTab(t('sidebar.localTerminal', { defaultValue: 'Local Terminal' }));
+          setActiveSection('terminal');
+          break;
+        case 'closeActivePane':
+          if (activeTab) {
+            void ws.closePane(activeTab.tabId, activeTab.activePaneId);
+          }
+          break;
+        case 'splitHorizontal':
+          if (activeTab) {
+            ws.splitPane(activeTab.activePaneId, 'horizontal');
+          }
+          break;
+        case 'splitVertical':
+          if (activeTab) {
+            ws.splitPane(activeTab.activePaneId, 'vertical');
+          }
+          break;
+        case 'nextTab':
+          ws.cycleTab(1);
+          break;
+        case 'prevTab':
+          ws.cycleTab(-1);
+          break;
+        case 'toggleSidebar':
+          setSidebarOpen((prev) => !prev);
+          break;
+        default:
+          break;
+      }
+    });
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) {
+        return;
+      }
+      if (
+        e.target instanceof Element &&
+        (e.target.closest('.xterm') || e.target.closest('[data-shortcut-recorder="true"]'))
+      ) {
+        return;
+      }
+
+      const keybindings = useSettingsStore.getState().keybindings;
+      for (const action of GLOBAL_ACTIONS) {
+        if (matchesShortcut(e, keybindings[action])) {
+          e.preventDefault();
+          executeShortcutAction(action);
+          return;
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+      unregister();
+    };
+  }, [t]);
+
   async function handleLockVault() {
     try {
       await closeAllTabs();
@@ -75,7 +159,7 @@ export function AppShell() {
           {showGlobalErrorBanner && vaultError && (
             <div
               role="alert"
-              className="mx-4 mt-3 flex items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
+              className="relative z-20 mx-4 mt-3 flex items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
             >
               <span>{vaultError}</span>
               <button
@@ -89,31 +173,39 @@ export function AppShell() {
             </div>
           )}
 
-          {activeSection === 'hosts' && (
-            <HostList onOpenTerminal={() => setActiveSection('terminal')} />
+          {activeSection !== 'terminal' && activeSection !== 'sftp' && (
+            <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
+              {activeSection === 'hosts' && (
+                <HostList onOpenTerminal={() => setActiveSection('terminal')} />
+              )}
+
+              {activeSection === 'keychain' && <KeychainView />}
+
+              {activeSection === 'settings' && <SettingsView />}
+            </div>
           )}
-
-          {activeSection === 'keychain' && <KeychainView />}
-
-          {activeSection === 'settings' && <SettingsView />}
 
           {/* Keep SFTP browser mounted in DOM across navigation so active SFTP sessions and transfers persist */}
           <section
             aria-label={t('sidebar.sftp')}
-            className={activeSection === 'sftp' ? 'h-full w-full flex-1 min-h-0' : 'hidden'}
+            className={activeSection === 'sftp' ? 'relative z-10 h-full w-full flex-1 min-h-0' : 'hidden'}
           >
             <div data-testid="sftp-browser-slot" className="h-full w-full">
               <SftpBrowser initialHostId={sftpInitialHostId} />
             </div>
           </section>
 
-          {/* Keep terminal workspace mounted in DOM across navigation so SSH/PTY sessions and xterm buffers persist */}
+          {/* Keep terminal workspace mounted in DOM with non-zero layout across navigation so SSH/PTY sessions and xterm buffers persist */}
           <section
             aria-label={t('sidebar.terminal')}
-            className={activeSection === 'terminal' ? 'h-full w-full flex-1 min-h-0' : 'hidden'}
+            className={
+              activeSection === 'terminal'
+                ? 'absolute inset-0 visible opacity-100 z-10'
+                : 'absolute inset-0 invisible opacity-0 pointer-events-none z-0'
+            }
           >
             <div data-testid="terminal-workspace-slot" className="h-full w-full">
-              <WorkspaceTabs />
+              <WorkspaceTabs isWorkspaceVisible={activeSection === 'terminal'} />
             </div>
           </section>
         </main>

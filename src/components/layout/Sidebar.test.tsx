@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../i18n';
 import { resetIpcClient, setIpcClient, type HostGroup, type HostSummary, type SolariusIpc } from '../../lib/ipc';
 import { useVaultStore } from '../../stores/vaultStore';
-import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { SOLARIUS_DND_MIME, useWorkspaceStore } from '../../stores/workspaceStore';
 import { Sidebar } from './Sidebar';
 
 function createMockIpc(overrides: Partial<SolariusIpc> = {}): SolariusIpc {
@@ -26,6 +26,7 @@ function createMockIpc(overrides: Partial<SolariusIpc> = {}): SolariusIpc {
     vaultDeleteKey: vi.fn().mockResolvedValue(undefined),
     vaultExport: vi.fn(),
     vaultImport: vi.fn(),
+    vaultImportInitial: vi.fn(),
     sshConnect: vi.fn(),
     sshSendInput: vi.fn(),
     sshResize: vi.fn(),
@@ -171,5 +172,39 @@ describe('Sidebar (Ashy Terminal tree)', () => {
     await waitFor(() => {
       expect(vaultDeleteHost).toHaveBeenCalledWith('host-1');
     });
+  });
+
+  it('sets SOLARIUS_DND_MIME payload on dragStart for host entries and Local Terminal', () => {
+    render(<Sidebar activeSection="terminal" onSelectSection={vi.fn()} />);
+
+    const localBtn = screen.getByRole('button', { name: /local terminal/i });
+    expect(localBtn).toHaveAttribute('draggable', 'true');
+
+    const localSetData = vi.fn();
+    const localDragStart = createEvent.dragStart(localBtn);
+    Object.assign(localDragStart, {
+      dataTransfer: { setData: localSetData, effectAllowed: '' },
+    });
+    fireEvent(localBtn, localDragStart);
+
+    expect(localSetData).toHaveBeenCalledWith(
+      SOLARIUS_DND_MIME,
+      JSON.stringify({ paneKind: 'local', title: 'Local Terminal' }),
+    );
+
+    const hostRow = screen.getByText('prod-api').closest('[draggable="true"]');
+    expect(hostRow).not.toBeNull();
+
+    const hostSetData = vi.fn();
+    const hostDragStart = createEvent.dragStart(hostRow!);
+    Object.assign(hostDragStart, {
+      dataTransfer: { setData: hostSetData, effectAllowed: '' },
+    });
+    fireEvent(hostRow!, hostDragStart);
+
+    expect(hostSetData).toHaveBeenCalledWith(
+      SOLARIUS_DND_MIME,
+      JSON.stringify({ paneKind: 'ssh', hostId: 'host-1', title: 'prod-api' }),
+    );
   });
 });

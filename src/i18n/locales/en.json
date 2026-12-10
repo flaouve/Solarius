@@ -222,6 +222,7 @@
     "splitVertical": "Split vertically",
     "closeTab": "Close tab",
     "closePane": "Close pane",
+    "dropToSplit": "Drop to split",
     "status": {
       "idle": "Idle",
       "connecting": "Connecting...",
@@ -296,7 +297,26 @@
     "terminal": {
       "title": "Terminal",
       "fontFamily": "Font Family",
-      "fontSize": "Font Size (px)"
+      "fontSize": "Font Size (px)",
+      "autoCloseOnExit": "Auto-close pane on shell exit",
+      "autoCloseOnExitHint": "Automatically close terminal panes when the shell exits cleanly (exit / Ctrl+D)."
+    },
+    "shortcuts": {
+      "title": "Keyboard Shortcuts",
+      "subtitle": "Click any shortcut to record a new key combination. Press Escape to cancel.",
+      "resetButton": "Reset to Defaults",
+      "pressKeys": "Press keys...",
+      "actions": {
+        "newLocalTab": "New Local Terminal Tab",
+        "closeActivePane": "Close Active Pane",
+        "copy": "Copy (or SIGINT if no selection)",
+        "paste": "Paste",
+        "splitHorizontal": "Split Pane Horizontally",
+        "splitVertical": "Split Pane Vertically",
+        "nextTab": "Next Tab",
+        "prevTab": "Previous Tab",
+        "toggleSidebar": "Toggle Sidebar"
+      }
     },
     "security": {
       "title": "Vault & Security",
@@ -378,7 +398,16 @@
       "confirmLabel": "Confirm master password",
       "confirmPlaceholder": "Re-enter your master password",
       "submit": "Create vault",
-      "creating": "Creating vault..."
+      "creating": "Creating vault...",
+      "tabCreate": "Create New Vault",
+      "tabImport": "Import Existing .solarius Vault",
+      "importTitle": "Import existing vault",
+      "importSubtitle": "Select an encrypted .solarius backup file and enter its master password or recovery key.",
+      "fileLabel": "Vault backup file",
+      "chooseFile": "Choose .solarius file",
+      "noFileSelected": "No file selected",
+      "importSubmit": "Import & unlock vault",
+      "importing": "Importing vault..."
     },
     "unlock": {
       "title": "Vault locked",
@@ -409,6 +438,7 @@
       "passwordRequired": "Please enter a master password.",
       "passwordMismatch": "Master passwords do not match.",
       "recoveryRequired": "Please enter your recovery key.",
+      "sourceFileRequired": "Please choose a .solarius vault file.",
       "invalidCredentials": "Incorrect master password. Please try again.",
       "invalidRecoveryKey": "Invalid recovery key. Check the code and try again.",
       "securityKeyRequired": "No hardware security key detected. Insert your YubiKey and try again.",

@@ -6,10 +6,11 @@ import { resolveVaultErrorMessage } from './vaultErrors';
 
 export interface VaultSetupModalProps {
   onCreated?: () => void;
+  embedded?: boolean;
 }
 
 /** First-run modal for creating an encrypted vault with a master password. */
-export function VaultSetupModal({ onCreated }: VaultSetupModalProps) {
+export function VaultSetupModal({ onCreated, embedded = false }: VaultSetupModalProps) {
   const { t } = useTranslation();
   const createVault = useVaultStore((state) => state.createVault);
 
@@ -46,8 +47,8 @@ export function VaultSetupModal({ onCreated }: VaultSetupModalProps) {
     }
   }
 
-  return (
-    <section className="w-full max-w-md rounded-xl border border-slate-500/20 bg-[var(--bg-secondary)] p-8 shadow-lg">
+  const content = (
+    <>
       <div className="flex items-center gap-3 mb-4">
         <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--accent)]/15 text-[var(--accent)]">
           <ShieldPlus className="h-5 w-5" aria-hidden="true" />
@@ -110,6 +111,16 @@ export function VaultSetupModal({ onCreated }: VaultSetupModalProps) {
           {submitting ? t('vault.setup.creating') : t('vault.setup.submit')}
         </button>
       </form>
+    </>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <section className="w-full max-w-md rounded-xl border border-slate-500/20 bg-[var(--bg-secondary)] p-8 shadow-lg">
+      {content}
     </section>
   );
 }

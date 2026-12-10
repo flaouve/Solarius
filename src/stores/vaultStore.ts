@@ -23,6 +23,11 @@ export interface VaultState {
   refreshStatus: () => Promise<VaultStatus>;
   loadVaultData: () => Promise<void>;
   createVault: (password: string) => Promise<void>;
+  importInitialVault: (
+    sourcePath: string,
+    password: string,
+    recoveryKey?: string,
+  ) => Promise<VaultStatus>;
   unlockVault: (password: string) => Promise<void>;
   unlockWithRecovery: (recoveryKey: string) => Promise<void>;
   lockVault: () => Promise<void>;
@@ -95,6 +100,21 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       const status = await ipc.vaultStatus();
       set({ status });
       await get().loadVaultData();
+    } catch (err) {
+      set({ error: formatIpcError(err) });
+      throw err;
+    } finally {
+      set({ loading: false });
+    }
+  },
+
+  importInitialVault: async (sourcePath, password, recoveryKey) => {
+    set({ loading: true, error: null });
+    try {
+      const status = await ipc.vaultImportInitial(sourcePath, password, recoveryKey);
+      set({ status });
+      await get().loadVaultData();
+      return status;
     } catch (err) {
       set({ error: formatIpcError(err) });
       throw err;

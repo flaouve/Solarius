@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../i18n';
@@ -11,9 +11,11 @@ import {
 } from '../../lib/ipc';
 import { applyTheme } from '../../lib/theme';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { type SplitLeaf, useWorkspaceStore } from '../../stores/workspaceStore';
+import { SOLARIUS_DND_MIME, type SplitLeaf, useWorkspaceStore } from '../../stores/workspaceStore';
+import { AppShell } from '../layout/AppShell';
 import { TerminalPane } from './TerminalPane';
 import { disposeAllTerminalRuntimes } from './terminalRegistry';
+import { WorkspaceTabs } from './WorkspaceTabs';
 
 const mockTerminalInstances: Array<{
   options: Record<string, unknown>;
@@ -25,6 +27,7 @@ const mockTerminalInstances: Array<{
   onData: ReturnType<typeof vi.fn>;
   dispose: ReturnType<typeof vi.fn>;
   focus: ReturnType<typeof vi.fn>;
+  refresh: ReturnType<typeof vi.fn>;
 }> = [];
 
 const mockFitAddonInstances: Array<{
@@ -62,6 +65,7 @@ vi.mock('@xterm/xterm', () => {
     onData = vi.fn(() => ({ dispose: vi.fn() }));
     dispose = vi.fn();
     focus = vi.fn();
+    refresh = vi.fn();
 
     constructor(options: Record<string, unknown> = {}) {
       this.options = { ...options };
@@ -136,6 +140,7 @@ function createMockIpc(overrides: Partial<SolariusIpc> = {}): SolariusIpc {
     vaultDeleteKey: vi.fn(),
     vaultExport: vi.fn(),
     vaultImport: vi.fn(),
+    vaultImportInitial: vi.fn(),
     sshConnect: vi.fn().mockResolvedValue('session-1'),
     sshSendInput: vi.fn().mockResolvedValue(undefined),
     sshResize: vi.fn().mockResolvedValue(undefined),
@@ -507,5 +512,317 @@ describe('TerminalPane', () => {
     });
     expect(localPtySpawn).toHaveBeenCalledTimes(1);
     expect(localPtyClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps inactive tab mounted without display:none and refreshes/focuses when tab becomes visible', async () => {
+    const sshConnect = vi.fn().mockResolvedValue('session-tab-switch');
+    setIpcClient(createMockIpc({ sshConnect }));
+
+    const tab1 = useWorkspaceStore.getState().openTab('host-1', 'Tab One');
+    const tab2 = useWorkspaceStore.getState().openTab('host-2', 'Tab Two');
+
+    render(<WorkspaceTabs />);
+
+    await waitFor(() => {
+      expect(sshConnect).toHaveBeenCalledTimes(2);
+    });
+
+    const panel1 = screen.getByTestId(`workspace-tab-panel-${tab1}`);
+    const panel2 = screen.getByTestId(`workspace-tab-panel-${tab2}`);
+
+    expect(panel1).toHaveClass('invisible');
+    expect(panel1).not.toHaveClass('hidden');
+    expect(panel2).toHaveClass('visible');
+    expect(panel2).not.toHaveClass('hidden');
+
+    const term1 = mockTerminalInstances[0];
+    const fitAddon1 = mockFitAddonInstances[0];
+    term1.refresh.mockClear();
+    term1.focus.mockClear();
+    fitAddon1.fit.mockClear();
+
+    act(() => {
+      useWorkspaceStore.getState().setActiveTab(tab1);
+    });
+
+    await waitFor(() => {
+      expect(fitAddon1.fit).toHaveBeenCalled();
+      expect(term1.refresh).toHaveBeenCalledWith(0, Math.max(0, term1.rows - 1));
+      expect(term1.focus).toHaveBeenCalled();
+    });
+  });
+
+  it('auto-closes pane on clean exit after connected, but keeps pane open on connection error', async () => {
+    let capturedOnEvent: ((event: TerminalEvent) => void) | undefined;
+    const sshConnect = vi.fn().mockImplementation(async (_hostId, _cols, _rows, onEvent) => {
+      capturedOnEvent = onEvent;
+      return 'session-autoclose';
+    });
+    setIpcClient(createMockIpc({ sshConnect }));
+
+    const { tabId, leaf } = setupSingleTab('host-1');
+    const { unmount } = render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+
+    await waitFor(() => {
+      expect(sshConnect).toHaveBeenCalledTimes(1);
+    });
+
+    act(() => {
+      capturedOnEvent?.({ event: 'state_changed', data: { state: 'connected' } });
+    });
+
+    act(() => {
+      capturedOnEvent?.({ event: 'state_changed', data: { state: 'disconnected', reason: '' } });
+    });
+
+    await waitFor(() => {
+      expect(useWorkspaceStore.getState().tabs).toHaveLength(0);
+    });
+
+    unmount();
+    disposeAllTerminalRuntimes();
+
+    // Second case: disconnected with error without prior connected -> pane stays open
+    let capturedOnEvent2: ((event: TerminalEvent) => void) | undefined;
+    const sshConnect2 = vi.fn().mockImplementation(async (_hostId, _cols, _rows, onEvent) => {
+      capturedOnEvent2 = onEvent;
+      return 'session-err';
+    });
+    setIpcClient(createMockIpc({ sshConnect: sshConnect2 }));
+
+    const { tabId: tabId2, leaf: leaf2 } = setupSingleTab('host-2');
+    render(<TerminalPane tabId={tabId2} pane={leaf2} isActive={true} />);
+
+    await waitFor(() => {
+      expect(sshConnect2).toHaveBeenCalledTimes(1);
+    });
+
+    act(() => {
+      capturedOnEvent2?.({
+        event: 'state_changed',
+        data: { state: 'disconnected', reason: 'Connection refused' },
+      });
+    });
+
+    expect(useWorkspaceStore.getState().tabs).toHaveLength(1);
+    const remainingLeaf = useWorkspaceStore.getState().tabs[0].root as SplitLeaf;
+    expect(remainingLeaf.status).toBe('disconnected');
+  });
+
+  it('shows quadrant drop overlay on dragOver and splits target pane with dragged SSH host on drop (all 4 quadrants)', async () => {
+    setIpcClient(createMockIpc());
+
+    const quadrants: Array<{
+      name: 'right' | 'left' | 'top' | 'bottom';
+      clientX: number;
+      clientY: number;
+      expectedDirection: 'horizontal' | 'vertical';
+      expectedPosition: 'before' | 'after';
+    }> = [
+      { name: 'right', clientX: 380, clientY: 150, expectedDirection: 'horizontal', expectedPosition: 'after' },
+      { name: 'left', clientX: 20, clientY: 150, expectedDirection: 'horizontal', expectedPosition: 'before' },
+      { name: 'top', clientX: 200, clientY: 20, expectedDirection: 'vertical', expectedPosition: 'before' },
+      { name: 'bottom', clientX: 200, clientY: 280, expectedDirection: 'vertical', expectedPosition: 'after' },
+    ];
+
+    for (const q of quadrants) {
+      useWorkspaceStore.setState({ tabs: [], activeTabId: null });
+      const { tabId, leaf } = setupSingleTab('host-existing');
+      const { unmount } = render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+
+      const paneEl = screen.getByTestId(`terminal-pane-${leaf.paneId}`);
+      vi.spyOn(paneEl, 'getBoundingClientRect').mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 400,
+        height: 300,
+        right: 400,
+        bottom: 300,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+
+      const payload = JSON.stringify({
+        paneKind: 'ssh',
+        hostId: 'host-dragged',
+        title: 'Dragged Host',
+      });
+      const dataTransfer = {
+        types: [SOLARIUS_DND_MIME],
+        dropEffect: 'none',
+        getData: (mime: string) => (mime === SOLARIUS_DND_MIME ? payload : ''),
+      };
+
+      const dragOverEvent = createEvent.dragOver(paneEl);
+      Object.assign(dragOverEvent, {
+        clientX: q.clientX,
+        clientY: q.clientY,
+        dataTransfer,
+      });
+      fireEvent(paneEl, dragOverEvent);
+
+      const overlay = screen.getByTestId('terminal-drop-overlay');
+      expect(overlay).toHaveAttribute('data-quadrant', q.name);
+
+      const dropEvent = createEvent.drop(paneEl);
+      Object.assign(dropEvent, {
+        clientX: q.clientX,
+        clientY: q.clientY,
+        dataTransfer,
+      });
+      fireEvent(paneEl, dropEvent);
+
+      expect(screen.queryByTestId('terminal-drop-overlay')).toBeNull();
+
+      const root = useWorkspaceStore.getState().tabs[0].root;
+      expect(root.type).toBe('split');
+      if (root.type === 'split') {
+        expect(root.direction).toBe(q.expectedDirection);
+        const newLeaf = q.expectedPosition === 'before' ? root.first : root.second;
+        const existingLeaf = q.expectedPosition === 'before' ? root.second : root.first;
+        expect(existingLeaf.type).toBe('leaf');
+        expect(newLeaf.type).toBe('leaf');
+        if (existingLeaf.type === 'leaf' && newLeaf.type === 'leaf') {
+          expect(existingLeaf.paneId).toBe(leaf.paneId);
+          expect(existingLeaf.hostId).toBe('host-existing');
+          expect(newLeaf.paneKind).toBe('ssh');
+          expect(newLeaf.hostId).toBe('host-dragged');
+        }
+      }
+
+      unmount();
+      disposeAllTerminalRuntimes();
+    }
+  });
+
+  it('splits target pane with dragged Local Terminal payload on drop without duplicating existing SSH host', async () => {
+    setIpcClient(createMockIpc());
+    const { tabId, leaf } = setupSingleTab('host-existing');
+    render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+
+    const paneEl = screen.getByTestId(`terminal-pane-${leaf.paneId}`);
+    vi.spyOn(paneEl, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 400,
+      height: 300,
+      right: 400,
+      bottom: 300,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const payload = JSON.stringify({
+      paneKind: 'local',
+      title: 'Local Terminal',
+    });
+    const dataTransfer = {
+      types: [SOLARIUS_DND_MIME],
+      dropEffect: 'none',
+      getData: (mime: string) => (mime === SOLARIUS_DND_MIME ? payload : ''),
+    };
+
+    const dragOverEvent = createEvent.dragOver(paneEl);
+    Object.assign(dragOverEvent, {
+      clientX: 200,
+      clientY: 280,
+      dataTransfer,
+    });
+    fireEvent(paneEl, dragOverEvent);
+
+    expect(screen.getByTestId('terminal-drop-overlay')).toHaveAttribute('data-quadrant', 'bottom');
+
+    const dropEvent = createEvent.drop(paneEl);
+    Object.assign(dropEvent, {
+      clientX: 200,
+      clientY: 280,
+      dataTransfer,
+    });
+    fireEvent(paneEl, dropEvent);
+
+    const root = useWorkspaceStore.getState().tabs[0].root;
+    expect(root.type).toBe('split');
+    if (root.type === 'split') {
+      expect(root.direction).toBe('vertical');
+      expect(root.first.type).toBe('leaf');
+      expect(root.second.type).toBe('leaf');
+      if (root.first.type === 'leaf' && root.second.type === 'leaf') {
+        expect(root.first.paneId).toBe(leaf.paneId);
+        expect(root.first.paneKind).toBe('ssh');
+        expect(root.first.hostId).toBe('host-existing');
+        expect(root.second.paneKind).toBe('local');
+        expect(root.second.hostId).toBeUndefined();
+      }
+    }
+  });
+
+  it('ignores dragOver when drag payload is not a Solarius session drag', () => {
+    setIpcClient(createMockIpc());
+    const { tabId, leaf } = setupSingleTab('host-existing');
+    render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+
+    const paneEl = screen.getByTestId(`terminal-pane-${leaf.paneId}`);
+    fireEvent.dragOver(paneEl, {
+      clientX: 380,
+      clientY: 150,
+      dataTransfer: {
+        types: ['text/plain'],
+        getData: () => 'hello',
+      },
+    });
+
+    expect(screen.queryByTestId('terminal-drop-overlay')).toBeNull();
+  });
+
+  it('keeps terminal workspace mounted without display:none across AppShell section switches and triggers fit/refresh on return', async () => {
+    const sshConnect = vi.fn().mockResolvedValue('session-section-switch');
+    setIpcClient(
+      createMockIpc({
+        sshConnect,
+        vaultListHosts: vi.fn().mockResolvedValue([]),
+        vaultListGroups: vi.fn().mockResolvedValue([]),
+        vaultListKeys: vi.fn().mockResolvedValue([]),
+      }),
+    );
+
+    useWorkspaceStore.getState().openTab('host-1', 'Tab One');
+    render(<AppShell />);
+
+    await waitFor(() => {
+      expect(sshConnect).toHaveBeenCalledTimes(1);
+    });
+
+    const terminalSection = screen.getByTestId('terminal-workspace-slot').closest('section');
+    expect(terminalSection).not.toBeNull();
+
+    // Switch to terminal section first
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('sidebar.terminal') }));
+    expect(terminalSection).toHaveClass('visible', 'opacity-100', 'z-10');
+    expect(terminalSection).not.toHaveClass('hidden');
+
+    // Switch away to hosts section
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('sidebar.hosts') }));
+    expect(terminalSection).toHaveClass('invisible', 'opacity-0', 'pointer-events-none', 'z-0');
+    expect(terminalSection).not.toHaveClass('hidden');
+    expect(screen.getByTestId('terminal-workspace-slot')).toBeInTheDocument();
+
+    const term = mockTerminalInstances[0];
+    const fitAddon = mockFitAddonInstances[0];
+    term.refresh.mockClear();
+    term.focus.mockClear();
+    fitAddon.fit.mockClear();
+
+    // Switch back to terminal section -> triggers fit(), refresh(), focus()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('sidebar.terminal') }));
+    expect(terminalSection).toHaveClass('visible', 'opacity-100', 'z-10');
+    expect(terminalSection).not.toHaveClass('hidden');
+
+    await waitFor(() => {
+      expect(fitAddon.fit).toHaveBeenCalled();
+      expect(term.refresh).toHaveBeenCalledWith(0, Math.max(0, term.rows - 1));
+      expect(term.focus).toHaveBeenCalled();
+    });
   });
 });

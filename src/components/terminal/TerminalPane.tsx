@@ -1,12 +1,20 @@
 import '@xterm/xterm/css/xterm.css';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatIpcError, ipc, isSolariusError, type TerminalEvent } from '../../lib/ipc';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useVaultStore } from '../../stores/vaultStore';
-import { type SplitLeaf, type SplitNode, useWorkspaceStore } from '../../stores/workspaceStore';
+import {
+  type DropTargetPayload,
+  SOLARIUS_DND_MIME,
+  type SplitDirection,
+  type SplitLeaf,
+  type SplitNode,
+  type SplitPosition,
+  useWorkspaceStore,
+} from '../../stores/workspaceStore';
 import { HostKeyModal, type HostKeyModalState } from './HostKeyModal';
 import {
   getOrCreateTerminalRuntime,
@@ -18,6 +26,7 @@ export interface TerminalPaneProps {
   tabId: string;
   pane: SplitLeaf;
   isActive: boolean;
+  isTabVisible?: boolean;
   onFocus?: () => void;
 }
 
@@ -33,15 +42,88 @@ function findLeafInTree(node: SplitNode, paneId: string): SplitLeaf | null {
   return findLeafInTree(node.first, paneId) ?? findLeafInTree(node.second, paneId);
 }
 
+type DropQuadrant = 'left' | 'right' | 'top' | 'bottom';
+
+const QUADRANT_SPLIT_MAP: Record<
+  DropQuadrant,
+  { direction: SplitDirection; position: SplitPosition; overlayClass: string }
+> = {
+  left: { direction: 'horizontal', position: 'before', overlayClass: 'inset-y-0 left-0 w-1/2' },
+  right: { direction: 'horizontal', position: 'after', overlayClass: 'inset-y-0 right-0 w-1/2' },
+  top: { direction: 'vertical', position: 'before', overlayClass: 'inset-x-0 top-0 h-1/2' },
+  bottom: { direction: 'vertical', position: 'after', overlayClass: 'inset-x-0 bottom-0 h-1/2' },
+};
+
+function isSessionDrag(dataTransfer: DataTransfer | null): boolean {
+  if (!dataTransfer) {
+    return false;
+  }
+  return Array.from(dataTransfer.types ?? []).includes(SOLARIUS_DND_MIME);
+}
+
+function computeDropQuadrant(rect: DOMRect, clientX: number, clientY: number): DropQuadrant {
+  if (rect.width <= 0 || rect.height <= 0) {
+    return 'right';
+  }
+  const nx = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  const ny = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+  const distances: Array<[DropQuadrant, number]> = [
+    ['left', nx],
+    ['right', 1 - nx],
+    ['top', ny],
+    ['bottom', 1 - ny],
+  ];
+  let best: DropQuadrant = 'right';
+  let minDist = Infinity;
+  for (const [quadrant, dist] of distances) {
+    if (dist < minDist) {
+      minDist = dist;
+      best = quadrant;
+    }
+  }
+  return best;
+}
+
+function parseDropTargetPayload(raw: string): DropTargetPayload | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') {
+      return null;
+    }
+    const candidate = parsed as Record<string, unknown>;
+    if (candidate.paneKind === 'local' && typeof candidate.title === 'string') {
+      return { paneKind: 'local', title: candidate.title };
+    }
+    if (
+      candidate.paneKind === 'ssh' &&
+      typeof candidate.hostId === 'string' &&
+      candidate.hostId.length > 0 &&
+      typeof candidate.title === 'string'
+    ) {
+      return { paneKind: 'ssh', hostId: candidate.hostId, title: candidate.title };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** Interactive xterm.js terminal pane with WebGL->Canvas fallback, debounced resize, and TOFU modal. */
-export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
+export function TerminalPane({ tabId, pane, isActive, isTabVisible = true, onFocus }: TerminalPaneProps) {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const runtimeRef = useRef<TerminalRuntime | null>(null);
+  const prevTabVisibleRef = useRef(isTabVisible);
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
 
   const [hostKeyModal, setHostKeyModal] = useState<HostKeyModalState | null>(null);
+  const [dropQuadrant, setDropQuadrant] = useState<DropQuadrant | null>(null);
 
   const theme = useSettingsStore((state) => state.theme);
   const fontFamily = useSettingsStore((state) => state.fontFamily);
@@ -125,6 +207,7 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
         if (stateEvent.state === 'connecting') {
           store.setPaneStatus(pane.paneId, 'connecting');
         } else if (stateEvent.state === 'connected') {
+          runtime.wasConnected = true;
           store.setPaneStatus(pane.paneId, 'connected');
         } else if (stateEvent.state === 'disconnected') {
           runtime.pendingPromptRequestId = null;
@@ -140,6 +223,11 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
               port: meta.port,
               message: stateEvent.reason,
             });
+          } else if (
+            runtime.wasConnected &&
+            useSettingsStore.getState().autoCloseOnExit
+          ) {
+            void useWorkspaceStore.getState().closePane(tabId, pane.paneId);
           }
         }
       }
@@ -241,6 +329,34 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
     }
   }, [theme, fontFamily, fontSize]);
 
+  useEffect(() => {
+    const becameVisible = isTabVisible && !prevTabVisibleRef.current;
+    prevTabVisibleRef.current = isTabVisible;
+    if (!becameVisible) {
+      return;
+    }
+
+    const rafId = window.requestAnimationFrame(() => {
+      const runtime = runtimeRef.current;
+      if (!runtime || runtime.disposed) {
+        return;
+      }
+      try {
+        runtime.fitAddon.fit();
+      } catch {
+        // Ignore fit errors when container is not laid out yet.
+      }
+      runtime.term.refresh(0, Math.max(0, runtime.term.rows - 1));
+      if (isActiveRef.current) {
+        runtime.term.focus();
+      }
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [isTabVisible]);
+
   function handleAcceptHostKey() {
     if (hostKeyModal?.mode !== 'prompt') {
       return;
@@ -274,6 +390,39 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
     setHostKeyModal(null);
   }
 
+  function handleDragOver(e: DragEvent<HTMLDivElement>) {
+    if (!isSessionDrag(e.dataTransfer)) {
+      return;
+    }
+    e.preventDefault();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+    const quadrant = computeDropQuadrant(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
+    setDropQuadrant((prev) => (prev === quadrant ? prev : quadrant));
+  }
+
+  function handleDragLeave(e: DragEvent<HTMLDivElement>) {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      return;
+    }
+    setDropQuadrant(null);
+  }
+
+  function handleDrop(e: DragEvent<HTMLDivElement>) {
+    setDropQuadrant(null);
+    const raw = e.dataTransfer?.getData(SOLARIUS_DND_MIME) ?? '';
+    const payload = parseDropTargetPayload(raw);
+    if (!payload) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const quadrant = computeDropQuadrant(e.currentTarget.getBoundingClientRect(), e.clientX, e.clientY);
+    const { direction, position } = QUADRANT_SPLIT_MAP[quadrant];
+    useWorkspaceStore.getState().splitPaneWithTarget(pane.paneId, direction, position, payload);
+  }
+
   return (
     <div
       data-testid={`terminal-pane-${pane.paneId}`}
@@ -284,6 +433,9 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
           termRef.current?.focus();
         }
       }}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
       className={`relative flex h-full w-full flex-col overflow-hidden bg-[var(--terminal-bg)] ${
         isActive ? 'ring-1 ring-inset ring-[var(--accent)]/60' : ''
       }`}
@@ -292,6 +444,18 @@ export function TerminalPane({ pane, isActive, onFocus }: TerminalPaneProps) {
         ref={containerRef}
         className="h-full w-full flex-1 overflow-hidden p-1"
       />
+
+      {dropQuadrant && (
+        <div
+          data-testid="terminal-drop-overlay"
+          data-quadrant={dropQuadrant}
+          className={`pointer-events-none absolute z-20 flex items-center justify-center rounded-sm border-2 border-[var(--accent)] bg-[var(--accent-muted)] transition-all duration-75 ${QUADRANT_SPLIT_MAP[dropQuadrant].overlayClass}`}
+        >
+          <span className="rounded bg-[var(--bg-secondary)]/90 px-2 py-1 text-xs font-medium text-[var(--text-primary)] shadow-sm">
+            {t('terminal.dropToSplit')}
+          </span>
+        </div>
+      )}
 
       {(pane.status === 'disconnected' || pane.status === 'error') && (
         <div className="flex items-center justify-between border-t border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-1.5 text-xs">

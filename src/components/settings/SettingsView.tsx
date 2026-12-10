@@ -21,6 +21,7 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { useVaultStore } from '../../stores/vaultStore';
 import { PortabilityModal, type PortabilityModalMode } from '../vault/PortabilityModal';
 import { RecoveryKeyModal } from '../vault/RecoveryKeyModal';
+import { ShortcutsSection } from './ShortcutsSection';
 import { ThemeEditorModal } from './ThemeEditorModal';
 
 /** Settings view for theme, language, terminal font/size, auto-lock, and FIDO2 enrollment. */
@@ -33,6 +34,7 @@ export function SettingsView() {
   const fontFamily = useSettingsStore((state) => state.fontFamily);
   const fontSize = useSettingsStore((state) => state.fontSize);
   const autoLockMinutes = useSettingsStore((state) => state.autoLockMinutes);
+  const autoCloseOnExit = useSettingsStore((state) => state.autoCloseOnExit);
   const setTheme = useSettingsStore((state) => state.setTheme);
   const addCustomTheme = useSettingsStore((state) => state.addCustomTheme);
   const updateCustomTheme = useSettingsStore((state) => state.updateCustomTheme);
@@ -41,6 +43,7 @@ export function SettingsView() {
   const setFontFamily = useSettingsStore((state) => state.setFontFamily);
   const setFontSize = useSettingsStore((state) => state.setFontSize);
   const setAutoLockMinutes = useSettingsStore((state) => state.setAutoLockMinutes);
+  const setAutoCloseOnExit = useSettingsStore((state) => state.setAutoCloseOnExit);
 
   const activeTheme = resolveThemeById(theme, customThemes);
   const allThemes: readonly SolariusTheme[] = [...BUILT_IN_THEMES, ...customThemes];
@@ -63,6 +66,7 @@ export function SettingsView() {
 
   const fontFamilyId = useId();
   const fontSizeId = useId();
+  const autoCloseOnExitId = useId();
   const autoLockId = useId();
   const fido2LabelId = useId();
 
@@ -352,7 +356,27 @@ export function SettingsView() {
               />
             </div>
           </div>
+
+          <div className="flex items-start justify-between gap-4 border-t border-[var(--border-color)] pt-4">
+            <div>
+              <label htmlFor={autoCloseOnExitId} className="block text-xs font-medium opacity-90">
+                {t('settings.terminal.autoCloseOnExit')}
+              </label>
+              <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                {t('settings.terminal.autoCloseOnExitHint')}
+              </p>
+            </div>
+            <input
+              id={autoCloseOnExitId}
+              type="checkbox"
+              checked={autoCloseOnExit}
+              onChange={(e) => setAutoCloseOnExit(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-[var(--border-color)] accent-[var(--accent)] cursor-pointer"
+            />
+          </div>
         </section>
+
+        <ShortcutsSection />
 
         <section className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-5 space-y-5">
           <div className="flex items-center gap-2">
