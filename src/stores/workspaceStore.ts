@@ -5,6 +5,13 @@ import { ipc } from '../lib/ipc';
 export type PaneKind = 'ssh' | 'local';
 export type PaneStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error';
 export type SplitDirection = 'horizontal' | 'vertical';
+export type SplitPosition = 'before' | 'after';
+
+export const SOLARIUS_DND_MIME = 'application/x-solarius-session';
+
+export type DropTargetPayload =
+  | { paneKind: 'local'; title: string }
+  | { paneKind: 'ssh'; hostId: string; title: string };
 
 export interface SplitLeaf {
   type: 'leaf';
@@ -42,6 +49,12 @@ export interface WorkspaceState {
   setActivePane: (tabId: string, paneId: string) => void;
   splitPane: (paneId: string, direction: SplitDirection, hostId?: string) => string | null;
   splitPaneLocal: (paneId: string, direction: SplitDirection) => string | null;
+  splitPaneWithTarget: (
+    targetPaneId: string,
+    direction: SplitDirection,
+    position: SplitPosition,
+    target: DropTargetPayload,
+  ) => string | null;
   setPaneSession: (paneId: string, sessionId: string | undefined) => void;
   setPaneStatus: (paneId: string, status: PaneStatus, disconnectReason?: string) => void;
   tryBeginConnect: (paneId: string) => boolean;
@@ -284,25 +297,41 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   splitPaneLocal: (paneId, direction) => {
+    return get().splitPaneWithTarget(paneId, direction, 'after', {
+      paneKind: 'local',
+      title: 'Local Terminal',
+    });
+  },
+
+  splitPaneWithTarget: (targetPaneId, direction, position, target) => {
     const newPaneId = nextId('pane');
     let created = false;
 
     set((state) => ({
       tabs: state.tabs.map((tab) => {
-        const result = mapLeaf(tab.root, paneId, (leaf) => {
+        const result = mapLeaf(tab.root, targetPaneId, (leaf) => {
           created = true;
-          const newLeaf: SplitLeaf = {
-            type: 'leaf',
-            paneId: newPaneId,
-            paneKind: 'local',
-            status: 'idle',
-          };
+          const newLeaf: SplitLeaf =
+            target.paneKind === 'local'
+              ? {
+                  type: 'leaf',
+                  paneId: newPaneId,
+                  paneKind: 'local',
+                  status: 'idle',
+                }
+              : {
+                  type: 'leaf',
+                  paneId: newPaneId,
+                  paneKind: 'ssh',
+                  hostId: target.hostId,
+                  status: 'idle',
+                };
           return {
             type: 'split',
             id: nextId('split'),
             direction,
-            first: leaf,
-            second: newLeaf,
+            first: position === 'before' ? newLeaf : leaf,
+            second: position === 'before' ? leaf : newLeaf,
           };
         });
         if (!result.changed) {

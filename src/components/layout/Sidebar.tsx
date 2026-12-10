@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -17,7 +17,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import type { HostGroup, HostSummary } from '../../lib/ipc';
 import { useVaultStore } from '../../stores/vaultStore';
-import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { type DropTargetPayload, SOLARIUS_DND_MIME, useWorkspaceStore } from '../../stores/workspaceStore';
 import { GroupModal } from '../hosts/GroupModal';
 import { HostModal } from '../hosts/HostModal';
 
@@ -34,6 +34,11 @@ type SelectedTreeItem =
   | { type: 'host'; id: string }
   | { type: 'group'; id: string }
   | null;
+
+function handleSessionDragStart(event: DragEvent, payload: DropTargetPayload) {
+  event.dataTransfer.setData(SOLARIUS_DND_MIME, JSON.stringify(payload));
+  event.dataTransfer.effectAllowed = 'copy';
+}
 
 function matchesSearch(host: HostSummary, query: string): boolean {
   if (!query) {
@@ -208,6 +213,10 @@ export function Sidebar({
     return (
       <div
         key={host.id}
+        draggable
+        onDragStart={(e) =>
+          handleSessionDragStart(e, { paneKind: 'ssh', hostId: host.id, title: host.label })
+        }
         style={{ paddingLeft: `${10 + depth * 14}px` }}
         onClick={() => setSelectedItem({ type: 'host', id: host.id })}
         onDoubleClick={() => handleConnectHost(host)}
@@ -363,6 +372,13 @@ export function Sidebar({
           {/* Pinned Local Terminal entry */}
           <button
             type="button"
+            draggable
+            onDragStart={(e) =>
+              handleSessionDragStart(e, {
+                paneKind: 'local',
+                title: t('sidebar.localTerminal', { defaultValue: 'Local Terminal' }),
+              })
+            }
             onClick={handleOpenLocalTerminal}
             className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] cursor-pointer"
           >

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../i18n';
@@ -11,7 +11,7 @@ import {
 } from '../../lib/ipc';
 import { applyTheme } from '../../lib/theme';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { type SplitLeaf, useWorkspaceStore } from '../../stores/workspaceStore';
+import { SOLARIUS_DND_MIME, type SplitLeaf, useWorkspaceStore } from '../../stores/workspaceStore';
 import { TerminalPane } from './TerminalPane';
 import { disposeAllTerminalRuntimes } from './terminalRegistry';
 import { WorkspaceTabs } from './WorkspaceTabs';
@@ -606,5 +606,172 @@ describe('TerminalPane', () => {
     expect(useWorkspaceStore.getState().tabs).toHaveLength(1);
     const remainingLeaf = useWorkspaceStore.getState().tabs[0].root as SplitLeaf;
     expect(remainingLeaf.status).toBe('disconnected');
+  });
+
+  it('shows quadrant drop overlay on dragOver and splits target pane with dragged SSH host on drop (all 4 quadrants)', async () => {
+    setIpcClient(createMockIpc());
+
+    const quadrants: Array<{
+      name: 'right' | 'left' | 'top' | 'bottom';
+      clientX: number;
+      clientY: number;
+      expectedDirection: 'horizontal' | 'vertical';
+      expectedPosition: 'before' | 'after';
+    }> = [
+      { name: 'right', clientX: 380, clientY: 150, expectedDirection: 'horizontal', expectedPosition: 'after' },
+      { name: 'left', clientX: 20, clientY: 150, expectedDirection: 'horizontal', expectedPosition: 'before' },
+      { name: 'top', clientX: 200, clientY: 20, expectedDirection: 'vertical', expectedPosition: 'before' },
+      { name: 'bottom', clientX: 200, clientY: 280, expectedDirection: 'vertical', expectedPosition: 'after' },
+    ];
+
+    for (const q of quadrants) {
+      useWorkspaceStore.setState({ tabs: [], activeTabId: null });
+      const { tabId, leaf } = setupSingleTab('host-existing');
+      const { unmount } = render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+
+      const paneEl = screen.getByTestId(`terminal-pane-${leaf.paneId}`);
+      vi.spyOn(paneEl, 'getBoundingClientRect').mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 400,
+        height: 300,
+        right: 400,
+        bottom: 300,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+
+      const payload = JSON.stringify({
+        paneKind: 'ssh',
+        hostId: 'host-dragged',
+        title: 'Dragged Host',
+      });
+      const dataTransfer = {
+        types: [SOLARIUS_DND_MIME],
+        dropEffect: 'none',
+        getData: (mime: string) => (mime === SOLARIUS_DND_MIME ? payload : ''),
+      };
+
+      const dragOverEvent = createEvent.dragOver(paneEl);
+      Object.assign(dragOverEvent, {
+        clientX: q.clientX,
+        clientY: q.clientY,
+        dataTransfer,
+      });
+      fireEvent(paneEl, dragOverEvent);
+
+      const overlay = screen.getByTestId('terminal-drop-overlay');
+      expect(overlay).toHaveAttribute('data-quadrant', q.name);
+
+      const dropEvent = createEvent.drop(paneEl);
+      Object.assign(dropEvent, {
+        clientX: q.clientX,
+        clientY: q.clientY,
+        dataTransfer,
+      });
+      fireEvent(paneEl, dropEvent);
+
+      expect(screen.queryByTestId('terminal-drop-overlay')).toBeNull();
+
+      const root = useWorkspaceStore.getState().tabs[0].root;
+      expect(root.type).toBe('split');
+      if (root.type === 'split') {
+        expect(root.direction).toBe(q.expectedDirection);
+        const newLeaf = q.expectedPosition === 'before' ? root.first : root.second;
+        const existingLeaf = q.expectedPosition === 'before' ? root.second : root.first;
+        expect(existingLeaf.type).toBe('leaf');
+        expect(newLeaf.type).toBe('leaf');
+        if (existingLeaf.type === 'leaf' && newLeaf.type === 'leaf') {
+          expect(existingLeaf.paneId).toBe(leaf.paneId);
+          expect(existingLeaf.hostId).toBe('host-existing');
+          expect(newLeaf.paneKind).toBe('ssh');
+          expect(newLeaf.hostId).toBe('host-dragged');
+        }
+      }
+
+      unmount();
+      disposeAllTerminalRuntimes();
+    }
+  });
+
+  it('splits target pane with dragged Local Terminal payload on drop without duplicating existing SSH host', async () => {
+    setIpcClient(createMockIpc());
+    const { tabId, leaf } = setupSingleTab('host-existing');
+    render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+
+    const paneEl = screen.getByTestId(`terminal-pane-${leaf.paneId}`);
+    vi.spyOn(paneEl, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 400,
+      height: 300,
+      right: 400,
+      bottom: 300,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const payload = JSON.stringify({
+      paneKind: 'local',
+      title: 'Local Terminal',
+    });
+    const dataTransfer = {
+      types: [SOLARIUS_DND_MIME],
+      dropEffect: 'none',
+      getData: (mime: string) => (mime === SOLARIUS_DND_MIME ? payload : ''),
+    };
+
+    const dragOverEvent = createEvent.dragOver(paneEl);
+    Object.assign(dragOverEvent, {
+      clientX: 200,
+      clientY: 280,
+      dataTransfer,
+    });
+    fireEvent(paneEl, dragOverEvent);
+
+    expect(screen.getByTestId('terminal-drop-overlay')).toHaveAttribute('data-quadrant', 'bottom');
+
+    const dropEvent = createEvent.drop(paneEl);
+    Object.assign(dropEvent, {
+      clientX: 200,
+      clientY: 280,
+      dataTransfer,
+    });
+    fireEvent(paneEl, dropEvent);
+
+    const root = useWorkspaceStore.getState().tabs[0].root;
+    expect(root.type).toBe('split');
+    if (root.type === 'split') {
+      expect(root.direction).toBe('vertical');
+      expect(root.first.type).toBe('leaf');
+      expect(root.second.type).toBe('leaf');
+      if (root.first.type === 'leaf' && root.second.type === 'leaf') {
+        expect(root.first.paneId).toBe(leaf.paneId);
+        expect(root.first.paneKind).toBe('ssh');
+        expect(root.first.hostId).toBe('host-existing');
+        expect(root.second.paneKind).toBe('local');
+        expect(root.second.hostId).toBeUndefined();
+      }
+    }
+  });
+
+  it('ignores dragOver when drag payload is not a Solarius session drag', () => {
+    setIpcClient(createMockIpc());
+    const { tabId, leaf } = setupSingleTab('host-existing');
+    render(<TerminalPane tabId={tabId} pane={leaf} isActive={true} />);
+
+    const paneEl = screen.getByTestId(`terminal-pane-${leaf.paneId}`);
+    fireEvent.dragOver(paneEl, {
+      clientX: 380,
+      clientY: 150,
+      dataTransfer: {
+        types: ['text/plain'],
+        getData: () => 'hello',
+      },
+    });
+
+    expect(screen.queryByTestId('terminal-drop-overlay')).toBeNull();
   });
 });

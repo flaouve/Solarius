@@ -222,6 +222,7 @@
     "splitVertical": "Dikey böl",
     "closeTab": "Sekmeyi kapat",
     "closePane": "Bölmeyi kapat",
+    "dropToSplit": "Bölmek için bırakın",
     "status": {
       "idle": "Boşta",
       "connecting": "Bağlanıyor...",

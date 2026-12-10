@@ -82,4 +82,82 @@ describe('workspaceStore', () => {
     expect(disconnectMock).not.toHaveBeenCalled();
     expect(useWorkspaceStore.getState().tabs).toHaveLength(0);
   });
+
+  it('splitPaneWithTarget inserts dragged ssh target at after without overwriting existing pane', () => {
+    const store = useWorkspaceStore.getState();
+    store.openTab('host-existing', 'Existing');
+    const root = useWorkspaceStore.getState().tabs[0].root;
+    const targetPaneId = root.type === 'leaf' ? root.paneId : '';
+    store.setPaneSession(targetPaneId, 'sess-existing');
+
+    const newPaneId = store.splitPaneWithTarget(targetPaneId, 'horizontal', 'after', {
+      paneKind: 'ssh',
+      hostId: 'host-dragged',
+      title: 'Dragged Host',
+    });
+
+    expect(newPaneId).toBeTruthy();
+    const tab = useWorkspaceStore.getState().tabs[0];
+    expect(tab.activePaneId).toBe(newPaneId);
+    expect(tab.root.type).toBe('split');
+    if (tab.root.type === 'split') {
+      expect(tab.root.direction).toBe('horizontal');
+      expect(tab.root.first.type).toBe('leaf');
+      expect(tab.root.second.type).toBe('leaf');
+      if (tab.root.first.type === 'leaf' && tab.root.second.type === 'leaf') {
+        expect(tab.root.first.paneId).toBe(targetPaneId);
+        expect(tab.root.first.hostId).toBe('host-existing');
+        expect(tab.root.first.sessionId).toBe('sess-existing');
+        expect(tab.root.second.paneId).toBe(newPaneId);
+        expect(tab.root.second.paneKind).toBe('ssh');
+        expect(tab.root.second.hostId).toBe('host-dragged');
+        expect(tab.root.second.sessionId).toBeUndefined();
+      }
+    }
+  });
+
+  it('splitPaneWithTarget inserts dragged local target at before without overwriting existing ssh pane', () => {
+    const store = useWorkspaceStore.getState();
+    store.openTab('host-existing', 'Existing');
+    const root = useWorkspaceStore.getState().tabs[0].root;
+    const targetPaneId = root.type === 'leaf' ? root.paneId : '';
+    store.setPaneSession(targetPaneId, 'sess-existing');
+
+    const newPaneId = store.splitPaneWithTarget(targetPaneId, 'vertical', 'before', {
+      paneKind: 'local',
+      title: 'Local Terminal',
+    });
+
+    expect(newPaneId).toBeTruthy();
+    const tab = useWorkspaceStore.getState().tabs[0];
+    expect(tab.activePaneId).toBe(newPaneId);
+    expect(tab.root.type).toBe('split');
+    if (tab.root.type === 'split') {
+      expect(tab.root.direction).toBe('vertical');
+      expect(tab.root.first.type).toBe('leaf');
+      expect(tab.root.second.type).toBe('leaf');
+      if (tab.root.first.type === 'leaf' && tab.root.second.type === 'leaf') {
+        expect(tab.root.first.paneId).toBe(newPaneId);
+        expect(tab.root.first.paneKind).toBe('local');
+        expect(tab.root.first.hostId).toBeUndefined();
+        expect(tab.root.second.paneId).toBe(targetPaneId);
+        expect(tab.root.second.paneKind).toBe('ssh');
+        expect(tab.root.second.hostId).toBe('host-existing');
+        expect(tab.root.second.sessionId).toBe('sess-existing');
+      }
+    }
+  });
+
+  it('splitPaneWithTarget returns null when targetPaneId does not exist', () => {
+    const store = useWorkspaceStore.getState();
+    store.openTab('host-existing');
+
+    const result = store.splitPaneWithTarget('non-existent-pane', 'horizontal', 'after', {
+      paneKind: 'local',
+      title: 'Local Terminal',
+    });
+
+    expect(result).toBeNull();
+    expect(useWorkspaceStore.getState().tabs[0].root.type).toBe('leaf');
+  });
 });

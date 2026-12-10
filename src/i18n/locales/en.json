@@ -222,6 +222,7 @@
     "splitVertical": "Split vertically",
     "closeTab": "Close tab",
     "closePane": "Close pane",
+    "dropToSplit": "Drop to split",
     "status": {
       "idle": "Idle",
       "connecting": "Connecting...",
