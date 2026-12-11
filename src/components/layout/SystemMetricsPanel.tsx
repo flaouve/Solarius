@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Activity, ChevronDown, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ipc, type SystemMetrics } from '../../lib/ipc';
@@ -60,7 +60,7 @@ function useTargetKey(): string {
   const metricsUrl = useVaultStore((state) =>
     leaf?.hostId ? (state.hosts.find((h) => h.id === leaf.hostId)?.metrics_url ?? '') : '',
   );
-  const unlocked = useVaultStore((state) => state.status?.unlocked !== false);
+  const unlocked = useVaultStore((state) => state.status?.unlocked === true);
 
   if (!leaf || leaf.status !== 'connected' || !unlocked) {
     return '';
@@ -89,7 +89,7 @@ function Bar({ id, label, percent, detail }: { id: string; label: string; percen
   const level = metricLevel(percent);
   return (
     <div className="flex items-center gap-1.5 text-[10px] leading-4" data-testid={`metric-${id}`}>
-      <span className="w-7 shrink-0 text-[var(--text-secondary)]">{label}</span>
+      <span className="w-8 shrink-0 text-[var(--text-secondary)]">{label}</span>
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-primary)]">
         <div
           data-testid={`metric-${id}-bar`}
@@ -115,7 +115,6 @@ export function SystemMetricsPanel() {
   const targetKey = useTargetKey();
 
   const [result, setResult] = useState<{ key: string; metrics: SystemMetrics | null } | null>(null);
-  const inFlight = useRef(false);
 
   const pollKey = enabled && !collapsed ? targetKey : '';
 
@@ -125,13 +124,13 @@ export function SystemMetricsPanel() {
       return undefined;
     }
     let cancelled = false;
-    inFlight.current = false;
+    let inFlight = false;
 
     const poll = async () => {
-      if (cancelled || inFlight.current) {
+      if (cancelled || inFlight) {
         return;
       }
-      inFlight.current = true;
+      inFlight = true;
       let next: SystemMetrics | null = null;
       try {
         next =
@@ -141,7 +140,7 @@ export function SystemMetricsPanel() {
       } catch {
         next = null;
       }
-      inFlight.current = false;
+      inFlight = false;
       if (!cancelled) {
         setResult({ key: target.key, metrics: next });
       }
@@ -151,7 +150,6 @@ export function SystemMetricsPanel() {
     const timer = setInterval(() => void poll(), intervalMs);
     return () => {
       cancelled = true;
-      inFlight.current = false;
       clearInterval(timer);
     };
   }, [pollKey, intervalMs]);
@@ -192,7 +190,7 @@ export function SystemMetricsPanel() {
         <div className="mt-1 space-y-0.5">
           {ok ? (
             <>
-              <Bar id="cpu" label={t('metrics.cpu')} percent={Math.min(100, Math.max(0, Math.round(ok.cpu_percent)))} />
+              <Bar id="cpu" label={t('metrics.cpu')} percent={Math.min(100, Math.max(0, Math.round(Number.isFinite(ok.cpu_percent) ? ok.cpu_percent : 0)))} />
               <Bar
                 id="ram"
                 label={t('metrics.ram')}

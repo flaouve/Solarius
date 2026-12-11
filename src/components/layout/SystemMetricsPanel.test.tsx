@@ -208,4 +208,29 @@ describe('SystemMetricsPanel', () => {
     const { container } = render(<SystemMetricsPanel />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('does not start overlapping polls while one is pending', async () => {
+    ssh.mockReturnValue(new Promise<SystemMetrics>(() => {}));
+    setTab('ssh', 'connected', 's1', 'h1');
+    render(<SystemMetricsPanel />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(ssh).toHaveBeenCalledTimes(1);
+  });
+
+  it('a cancelled slow poll for s1 does not enable overlap on s2', async () => {
+    let resolveS1!: (m: SystemMetrics) => void;
+    ssh.mockImplementation((sid: string) =>
+      sid === 's1'
+        ? new Promise<SystemMetrics>((r) => { resolveS1 = r; })
+        : new Promise<SystemMetrics>(() => {}),
+    );
+    setTab('ssh', 'connected', 's1', 'h1');
+    render(<SystemMetricsPanel />);
+    act(() => setTab('ssh', 'connected', 's2', 'h1'));
+    await flush();
+    await act(async () => { resolveS1(metrics()); });
+    ssh.mockClear();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(ssh).not.toHaveBeenCalled();
+  });
 });
