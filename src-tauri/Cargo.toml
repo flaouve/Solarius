@@ -1,6 +1,6 @@
 [package]
 name = "solarius"
-version = "0.2.0"
+version = "0.3.0"
 description = "Solarius local-first password and secret manager"
 authors = ["Solarius contributors"]
 edition = "2021"
