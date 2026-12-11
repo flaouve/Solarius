@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::error::SolariusError;
 use crate::local_pty::LocalPtyManager;
+use crate::metrics::collector::MetricsCollector;
 use crate::security_key::SecurityKeyProvider;
 use crate::sftp::SftpManager;
 use crate::ssh::known_hosts::PendingHostKeyRegistry;
@@ -17,6 +18,7 @@ pub struct AppState {
     ssh: Arc<SshSessionManager>,
     sftp: Arc<SftpManager>,
     local_pty: Arc<LocalPtyManager>,
+    metrics: Arc<MetricsCollector>,
 }
 
 impl AppState {
@@ -38,6 +40,22 @@ impl AppState {
         ));
         let sftp = Arc::new(SftpManager::new(Arc::clone(&vault), pending_host_keys));
         let local_pty = Arc::new(LocalPtyManager::new());
+        let metrics = Arc::new(MetricsCollector::new());
+
+        let listener_metrics = Arc::clone(&metrics);
+        ssh.add_session_closed_listener(Arc::new(move |session_id| {
+            listener_metrics.clear_session(session_id);
+        }));
+
+        let weak_metrics = Arc::downgrade(&metrics);
+        vault.register_lock_hook(move || {
+            let weak = weak_metrics.clone();
+            async move {
+                if let Some(collector) = weak.upgrade() {
+                    collector.clear_all();
+                }
+            }
+        });
 
         let weak_ssh = Arc::downgrade(&ssh);
         vault.register_lock_hook(move || {
@@ -75,6 +93,7 @@ impl AppState {
             ssh,
             sftp,
             local_pty,
+            metrics,
         }
     }
 
@@ -101,6 +120,11 @@ impl AppState {
     /// Returns the shared [`LocalPtyManager`].
     pub fn local_pty(&self) -> &Arc<LocalPtyManager> {
         &self.local_pty
+    }
+
+    /// Returns the shared [`MetricsCollector`].
+    pub fn metrics(&self) -> &Arc<MetricsCollector> {
+        &self.metrics
     }
 
     /// Resolves the vault file path from an optional environment override or falls back
@@ -372,6 +396,29 @@ mod tests {
             regular_parent_res,
             Err(SolariusError::InvalidConfig(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn vault_lock_clears_metrics_collector_state() {
+        use crate::metrics::CpuSample;
+        use crate::security_key::mock::MockSecurityKeyProvider;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = AppState::with_security_key_provider(
+            dir.path().join("vault.solarius"),
+            Arc::new(MockSecurityKeyProvider::with_default_device("Mock")),
+        );
+        state
+            .vault()
+            .create("test-master-password")
+            .await
+            .expect("create");
+        state
+            .metrics()
+            .insert_sample_for_test(uuid::Uuid::new_v4(), CpuSample { total: 10, idle: 5 });
+        assert_eq!(state.metrics().tracked_sessions(), 1);
+        state.vault().lock().await;
+        assert_eq!(state.metrics().tracked_sessions(), 0);
     }
 
     #[tokio::test]

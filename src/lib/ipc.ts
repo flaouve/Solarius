@@ -80,6 +80,7 @@ export interface HostSummary {
   auth: HostAuthSummary;
   notes: string;
   tags: string[];
+  metrics_url?: string | null;
 }
 
 export type HostAuthEntry =
@@ -97,6 +98,23 @@ export interface HostEntry {
   auth: HostAuthEntry;
   notes: string;
   tags: string[];
+  metrics_url?: string | null;
+}
+
+export type MetricsSource = 'local' | 'ssh_proc' | 'node_exporter' | 'windows_exporter';
+
+export interface SystemMetrics {
+  available: boolean;
+  source: MetricsSource;
+  cpu_percent: number;
+  cpu_cores: number;
+  ram_used_bytes: number;
+  ram_total_bytes: number;
+  swap_used_bytes: number;
+  swap_total_bytes: number;
+  disk_used_bytes: number;
+  disk_total_bytes: number;
+  reason: string | null;
 }
 
 export interface HostGroup {
@@ -221,6 +239,8 @@ export interface SolariusIpc {
   sshSendInput(sessionId: string, data: number[]): Promise<void>;
   sshResize(sessionId: string, cols: number, rows: number): Promise<void>;
   sshDisconnect(sessionId: string): Promise<void>;
+  metricsPollLocal(): Promise<SystemMetrics>;
+  metricsPollSsh(sessionId: string, metricsUrl?: string | null): Promise<SystemMetrics>;
   sshAcceptHostKey(requestId: string, accept: boolean): Promise<void>;
   sftpOpen(hostId: string, onHostKeyPrompt?: (prompt: HostKeyPromptData) => void): Promise<string>;
   sftpListDir(sftpId: string, path: string): Promise<RemoteFileEntry[]>;
@@ -288,6 +308,9 @@ const tauriIpc: SolariusIpc = {
   sshSendInput: (sessionId, data) => invoke<void>('ssh_send_input', { sessionId, data }),
   sshResize: (sessionId, cols, rows) => invoke<void>('ssh_resize', { sessionId, cols, rows }),
   sshDisconnect: (sessionId) => invoke<void>('ssh_disconnect', { sessionId }),
+  metricsPollLocal: () => invoke<SystemMetrics>('metrics_poll_local'),
+  metricsPollSsh: (sessionId, metricsUrl) =>
+    invoke<SystemMetrics>('metrics_poll_ssh', { sessionId, metricsUrl: metricsUrl ?? null }),
   sshAcceptHostKey: (requestId, accept) =>
     invoke<void>('ssh_accept_host_key', { requestId, accept }),
   sftpOpen: (hostId, onHostKeyPrompt) => {

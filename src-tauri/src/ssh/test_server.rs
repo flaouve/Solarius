@@ -63,9 +63,15 @@ pub struct TestServerHandle {
     server_config: Arc<RwLock<Arc<Config>>>,
     cancel: CancellationToken,
     recorded_window_sizes: Arc<Mutex<Vec<(u32, u32)>>>,
+    tunnel_opens: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl TestServerHandle {
+    /// Number of accepted `direct-tcpip` channel opens.
+    pub fn direct_tcpip_opens(&self) -> usize {
+        self.tunnel_opens.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Returns the local socket address the server is listening on.
     pub fn addr(&self) -> SocketAddr {
         self.addr
@@ -74,7 +80,10 @@ impl TestServerHandle {
     /// Returns the SHA-256 fingerprint of the current server host key.
     pub fn host_key_fingerprint(&self) -> String {
         let guard = self.server_config.read().expect("server config lock");
-        guard.keys[0].public_key().fingerprint(HashAlg::Sha256).to_string()
+        guard.keys[0]
+            .public_key()
+            .fingerprint(HashAlg::Sha256)
+            .to_string()
     }
 
     /// Replaces the server's host key with a newly generated Ed25519 key for
@@ -125,6 +134,31 @@ impl TestSshServer {
     /// Binds to `127.0.0.1:0` and spawns the SSH server accept loop in the
     /// background, returning the bound address and a [`TestServerHandle`].
     pub async fn spawn(config: TestServerConfig) -> (SocketAddr, TestServerHandle) {
+        Self::spawn_with_exec(config, None).await
+    }
+
+    /// Like [`Self::spawn`], but answers every `exec` request with `exec_stdout` and exit
+    /// status 0. `None` simulates a host without `/proc` (stderr only, exit status 127).
+    pub async fn spawn_with_exec(
+        config: TestServerConfig,
+        exec_stdout: Option<String>,
+    ) -> (SocketAddr, TestServerHandle) {
+        Self::spawn_with_exec_sequence(config, vec![exec_stdout]).await
+    }
+
+    /// Like [`Self::spawn_with_exec`], but the n-th `exec` request (across connections) is
+    /// answered with `responses[n]`, repeating the last entry once exhausted.
+    pub async fn spawn_with_exec_sequence(
+        config: TestServerConfig,
+        responses: Vec<Option<String>>,
+    ) -> (SocketAddr, TestServerHandle) {
+        let responses = Arc::new(if responses.is_empty() {
+            vec![None]
+        } else {
+            responses
+        });
+        let exec_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let tunnel_opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let host_key = config.host_key.clone().unwrap_or_else(|| {
             PrivateKey::random(&mut TestOsRng, Algorithm::Ed25519)
                 .expect("generate Ed25519 host key")
@@ -144,6 +178,9 @@ impl TestSshServer {
         let loop_config = Arc::clone(&server_config);
         let loop_cancel = cancel.clone();
         let loop_sizes = Arc::clone(&recorded_window_sizes);
+        let loop_tunnel_opens = Arc::clone(&tunnel_opens);
+        let loop_exec_calls = Arc::clone(&exec_calls);
+        let loop_responses = Arc::clone(&responses);
 
         tokio::spawn(async move {
             loop {
@@ -160,6 +197,10 @@ impl TestSshServer {
                             authorized_keys: config.authorized_keys.clone(),
                             recorded_window_sizes: Arc::clone(&loop_sizes),
                             allow_none_auth: config.allow_none_auth,
+                            exec_responses: Arc::clone(&loop_responses),
+                            exec_calls: Arc::clone(&loop_exec_calls),
+                            tunnel_opens: Arc::clone(&loop_tunnel_opens),
+                            tunnel_channels: Default::default(),
                         };
                         let conn_cancel = loop_cancel.clone();
                         let abortable = AbortableStream::new(stream, conn_cancel.clone());
@@ -179,6 +220,7 @@ impl TestSshServer {
             server_config,
             cancel,
             recorded_window_sizes,
+            tunnel_opens,
         };
         (addr, handle)
     }
@@ -262,6 +304,10 @@ struct TestHandler {
     authorized_keys: Vec<PublicKey>,
     recorded_window_sizes: Arc<Mutex<Vec<(u32, u32)>>>,
     allow_none_auth: bool,
+    exec_responses: Arc<Vec<Option<String>>>,
+    exec_calls: Arc<std::sync::atomic::AtomicUsize>,
+    tunnel_opens: Arc<std::sync::atomic::AtomicUsize>,
+    tunnel_channels: std::collections::HashSet<ChannelId>,
 }
 
 impl Handler for TestHandler {
@@ -307,6 +353,60 @@ impl Handler for TestHandler {
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
         reply.accept().await;
+        Ok(())
+    }
+
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        host_to_connect: &str,
+        port_to_connect: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: ChannelOpenHandle,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let Ok(port) = u16::try_from(port_to_connect) else {
+            return Ok(());
+        };
+        let Ok(mut upstream) = tokio::net::TcpStream::connect((host_to_connect, port)).await else {
+            // Dropping `reply` rejects the channel open.
+            return Ok(());
+        };
+        self.tunnel_channels.insert(channel.id());
+        self.tunnel_opens
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        reply.accept().await;
+        tokio::spawn(async move {
+            let mut stream = channel.into_stream();
+            let _ = tokio::io::copy_bidirectional(&mut stream, &mut upstream).await;
+        });
+        Ok(())
+    }
+
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        _data: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        session.channel_success(channel)?;
+        let n = self
+            .exec_calls
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let idx = n.min(self.exec_responses.len() - 1);
+        match &self.exec_responses[idx] {
+            Some(out) => {
+                session.data(channel, out.clone().into_bytes())?;
+                session.exit_status_request(channel, 0)?;
+            }
+            None => {
+                session.extended_data(channel, 1, b"no such file".to_vec())?;
+                session.exit_status_request(channel, 127)?;
+            }
+        }
+        session.eof(channel)?;
+        session.close(channel)?;
         Ok(())
     }
 
@@ -360,6 +460,10 @@ impl Handler for TestHandler {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.tunnel_channels.contains(&channel) {
+            // direct-tcpip data is bridged to the upstream socket, not echoed.
+            return Ok(());
+        }
         session.data(channel, data.to_vec())?;
         Ok(())
     }

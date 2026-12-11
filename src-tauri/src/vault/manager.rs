@@ -760,6 +760,7 @@ mod tests {
             auth: HostAuthMethod::None,
             notes: "primary".to_string(),
             tags: vec!["prod".to_string()],
+            metrics_url: None,
         };
         mgr.upsert_host(host.clone()).await.unwrap();
 

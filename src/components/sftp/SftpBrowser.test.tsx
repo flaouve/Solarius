@@ -73,6 +73,8 @@ function createMockIpc(overrides: Partial<SolariusIpc> = {}): SolariusIpc {
     sshSendInput: vi.fn(),
     sshResize: vi.fn(),
     sshDisconnect: vi.fn(),
+    metricsPollLocal: vi.fn().mockResolvedValue(null),
+    metricsPollSsh: vi.fn().mockResolvedValue(null),
     sshAcceptHostKey: vi.fn().mockResolvedValue(undefined),
     sftpOpen: vi.fn().mockResolvedValue('sftp-1'),
     sftpListDir: vi.fn().mockResolvedValue([]),

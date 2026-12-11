@@ -78,7 +78,9 @@
       "tags": "Tags",
       "tagsPlaceholder": "Comma-separated (e.g. prod, api)",
       "notes": "Notes",
-      "notesPlaceholder": "Optional connection notes"
+      "notesPlaceholder": "Optional connection notes",
+      "metricsUrl": "Metrics URL",
+      "metricsUrlPlaceholder": "Optional, e.g. http://host:9100/metrics (node_exporter / windows_exporter)"
     },
     "authTypes": {
       "password": "Password",
@@ -447,5 +449,15 @@
       "vaultNotFound": "No vault was found at this location.",
       "vaultFormat": "The selected .solarius file is corrupted or has an invalid format."
     }
+  },
+  "metrics": {
+    "title": "System",
+    "cpu": "CPU",
+    "ram": "RAM",
+    "swap": "Swap",
+    "disk": "Disk",
+    "cores": "{{count}} cores",
+    "unavailable": "Metrics unavailable for this host.",
+    "loading": "Loading…"
   }
 }
