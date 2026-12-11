@@ -20,6 +20,7 @@ import { useVaultStore } from '../../stores/vaultStore';
 import { type DropTargetPayload, SOLARIUS_DND_MIME, useWorkspaceStore } from '../../stores/workspaceStore';
 import { GroupModal } from '../hosts/GroupModal';
 import { HostModal } from '../hosts/HostModal';
+import { SystemMetricsPanel } from './SystemMetricsPanel';
 
 export type NavSection = 'hosts' | 'keychain' | 'sftp' | 'settings' | 'terminal';
 
@@ -406,6 +407,8 @@ export function Sidebar({
             </div>
           )}
         </div>
+
+        <SystemMetricsPanel />
 
         {/* Bottom search sessions input */}
         <div className="shrink-0 border-t border-[var(--border-color)] p-2">

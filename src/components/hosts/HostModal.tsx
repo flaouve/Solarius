@@ -30,6 +30,7 @@ export function HostModal({ host, defaultGroupId = null, onClose }: HostModalPro
   const [keyId, setKeyId] = useState(host?.auth.type === 'key' ? host.auth.key_id : (keys[0]?.id ?? ''));
   const [tagsText, setTagsText] = useState(host?.tags.join(', ') ?? '');
   const [notes, setNotes] = useState(host?.notes ?? '');
+  const [metricsUrl, setMetricsUrl] = useState(host?.metrics_url ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -43,6 +44,7 @@ export function HostModal({ host, defaultGroupId = null, onClose }: HostModalPro
   const keySelectId = useId();
   const tagsId = useId();
   const notesId = useId();
+  const metricsUrlId = useId();
 
   const isEditing = Boolean(host);
 
@@ -106,6 +108,7 @@ export function HostModal({ host, defaultGroupId = null, onClose }: HostModalPro
         auth,
         notes: notes.trim(),
         tags,
+        metrics_url: metricsUrl.trim().length > 0 ? metricsUrl.trim() : null,
       });
       onClose();
     } catch (err) {
@@ -302,6 +305,21 @@ export function HostModal({ host, defaultGroupId = null, onClose }: HostModalPro
               value={tagsText}
               onChange={(e) => setTagsText(e.target.value)}
               placeholder={t('hosts.fields.tagsPlaceholder')}
+              disabled={submitting}
+              className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-2 text-sm focus:border-[var(--accent)] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor={metricsUrlId} className="block text-xs font-medium mb-1 opacity-90">
+              {t('hosts.fields.metricsUrl')}
+            </label>
+            <input
+              id={metricsUrlId}
+              type="text"
+              value={metricsUrl}
+              onChange={(e) => setMetricsUrl(e.target.value)}
+              placeholder={t('hosts.fields.metricsUrlPlaceholder')}
               disabled={submitting}
               className="w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-2 text-sm focus:border-[var(--accent)] focus:outline-none"
             />

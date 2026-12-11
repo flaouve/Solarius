@@ -18,6 +18,9 @@ export interface PersistedSettings {
   autoLockMinutes: number;
   autoCloseOnExit: boolean;
   keybindings: Record<ShortcutAction, string>;
+  metricsEnabled: boolean;
+  metricsCollapsed: boolean;
+  metricsIntervalMs: number;
 }
 
 export interface SettingsState extends PersistedSettings {
@@ -32,6 +35,9 @@ export interface SettingsState extends PersistedSettings {
   setAutoCloseOnExit: (autoCloseOnExit: boolean) => void;
   setKeybinding: (action: ShortcutAction, combo: string) => void;
   resetKeybindings: () => void;
+  setMetricsEnabled: (enabled: boolean) => void;
+  setMetricsCollapsed: (collapsed: boolean) => void;
+  setMetricsIntervalMs: (ms: number) => void;
 }
 
 const STORAGE_KEY = 'solarius.settings';
@@ -45,6 +51,9 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   autoLockMinutes: 15,
   autoCloseOnExit: true,
   keybindings: { ...DEFAULT_KEYBINDINGS },
+  metricsEnabled: true,
+  metricsCollapsed: false,
+  metricsIntervalMs: 3000,
 };
 
 function getSafeLocalStorage(): Storage | null {
@@ -131,6 +140,18 @@ function loadPersistedSettings(): PersistedSettings {
           ? parsed.autoCloseOnExit
           : DEFAULT_SETTINGS.autoCloseOnExit,
       keybindings: normalizeKeybindings(parsed.keybindings),
+      metricsEnabled:
+        typeof parsed.metricsEnabled === 'boolean'
+          ? parsed.metricsEnabled
+          : DEFAULT_SETTINGS.metricsEnabled,
+      metricsCollapsed:
+        typeof parsed.metricsCollapsed === 'boolean'
+          ? parsed.metricsCollapsed
+          : DEFAULT_SETTINGS.metricsCollapsed,
+      metricsIntervalMs:
+        typeof parsed.metricsIntervalMs === 'number' && Number.isFinite(parsed.metricsIntervalMs)
+          ? Math.min(60000, Math.max(1000, Math.round(parsed.metricsIntervalMs)))
+          : DEFAULT_SETTINGS.metricsIntervalMs,
     };
   } catch {
     return { ...DEFAULT_SETTINGS, customThemes: [], keybindings: { ...DEFAULT_KEYBINDINGS } };
@@ -171,6 +192,9 @@ function pickPersisted(state: SettingsState): PersistedSettings {
     autoLockMinutes: state.autoLockMinutes,
     autoCloseOnExit: state.autoCloseOnExit,
     keybindings: state.keybindings,
+    metricsEnabled: state.metricsEnabled,
+    metricsCollapsed: state.metricsCollapsed,
+    metricsIntervalMs: state.metricsIntervalMs,
   };
 }
 
@@ -252,6 +276,21 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setAutoLockMinutes: (minutes) => {
     const clamped = Math.max(0, Math.floor(minutes));
     set({ autoLockMinutes: clamped });
+    savePersistedSettings(pickPersisted(get()));
+  },
+
+  setMetricsEnabled: (metricsEnabled) => {
+    set({ metricsEnabled });
+    savePersistedSettings(pickPersisted(get()));
+  },
+
+  setMetricsCollapsed: (metricsCollapsed) => {
+    set({ metricsCollapsed });
+    savePersistedSettings(pickPersisted(get()));
+  },
+
+  setMetricsIntervalMs: (ms) => {
+    set({ metricsIntervalMs: Math.min(60000, Math.max(1000, Math.round(ms))) });
     savePersistedSettings(pickPersisted(get()));
   },
 

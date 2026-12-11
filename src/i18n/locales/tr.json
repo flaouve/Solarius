@@ -78,7 +78,9 @@
       "tags": "Etiketler",
       "tagsPlaceholder": "Virgülle ayrılmış (ör. prod, api)",
       "notes": "Notlar",
-      "notesPlaceholder": "İsteğe bağlı bağlantı notları"
+      "notesPlaceholder": "İsteğe bağlı bağlantı notları",
+      "metricsUrl": "Metrik URL'si",
+      "metricsUrlPlaceholder": "İsteğe bağlı, örn. http://host:9100/metrics (node_exporter / windows_exporter)"
     },
     "authTypes": {
       "password": "Parola",
@@ -447,5 +449,15 @@
       "vaultNotFound": "Bu konumda kasa bulunamadı.",
       "vaultFormat": "Seçilen .solarius dosyası bozuk veya geçersiz bir biçime sahip."
     }
+  },
+  "metrics": {
+    "title": "Sistem",
+    "cpu": "CPU",
+    "ram": "RAM",
+    "swap": "Takas",
+    "disk": "Disk",
+    "cores": "{{count}} çekirdek",
+    "unavailable": "Bu sunucu için metrikler kullanılamıyor.",
+    "loading": "Yükleniyor…"
   }
 }
